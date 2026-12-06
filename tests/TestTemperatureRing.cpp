@@ -22,6 +22,7 @@
 #include "physical_models/WindingSkinEffectLosses.h"
 #include "processors/Inputs.h"
 #include "processors/MagneticSimulator.h"
+#include "support/Painter.h"
 #include "support/Settings.h"
 #include "support/Utils.h"
 #include "support/Exceptions.h"
@@ -46,6 +47,7 @@
 #include <limits>
 #include <map>
 #include <numbers>
+#include <regex>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -3985,4 +3987,199 @@ TEST_CASE("Ring: two-coil numbers", "[.ring-two-coil-print]") {
     auto unequal = ringFixture("F-UI-UNEQUAL");
     print("F-UI-UNEQUAL", unequal, ringSolve(unequal, 2.0, 0.01));
     settings.reset();
+}
+
+// ---------------------------------------------------------------------------------------------
+// T14: the temperature field of a two-leg core, read from the SVG's own coordinates
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+// One drawn shape, in metres (the painter's scale undone; y up).
+struct SvgShape {
+    std::string kind;    // "polygon" or "circle"
+    std::string label;   // the <title>, empty for the background and the colour bar
+    double minX, maxX, minY, maxY;
+    double centreX() const { return (minX + maxX) / 2.0; }
+    double centreY() const { return (minY + maxY) / 2.0; }
+};
+
+std::vector<SvgShape> readSvgShapes(const std::string& svg) {
+    const double scale = Constants().coilPainterScale;
+    std::vector<SvgShape> shapes;
+    std::regex element(R"(<(polygon|circle)\b([^>]*)>\s*(?:<title>([^<]*)</title>)?)");
+    std::regex number(R"([-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)");
+    auto attribute = [](const std::string& attributes, const std::string& name) {
+        std::smatch found;
+        std::regex pattern(" " + name + "=\"([^\"]*)\"");
+        std::string padded = " " + attributes;
+        return std::regex_search(padded, found, pattern) ? found[1].str() : std::string();
+    };
+    for (std::sregex_iterator it(svg.begin(), svg.end(), element), end; it != end; ++it) {
+        SvgShape shape;
+        shape.kind = (*it)[1].str();
+        shape.label = (*it)[3].matched ? (*it)[3].str() : "";
+        const std::string attributes = (*it)[2].str();
+        if (shape.kind == "circle") {
+            const double cx = std::stod(attribute(attributes, "cx")) / scale;
+            const double cy = -std::stod(attribute(attributes, "cy")) / scale;
+            const double r = std::stod(attribute(attributes, "r")) / scale;
+            shape = {shape.kind, shape.label, cx - r, cx + r, cy - r, cy + r};
+        } else {
+            const std::string points = attribute(attributes, "points");
+            std::vector<double> values;
+            for (std::sregex_iterator n(points.begin(), points.end(), number); n != std::sregex_iterator(); ++n) {
+                values.push_back(std::stod(n->str()));
+            }
+            REQUIRE(values.size() >= 6);
+            shape.minX = shape.minY = std::numeric_limits<double>::max();
+            shape.maxX = shape.maxY = std::numeric_limits<double>::lowest();
+            for (size_t i = 0; i + 1 < values.size(); i += 2) {
+                shape.minX = std::min(shape.minX, values[i] / scale);
+                shape.maxX = std::max(shape.maxX, values[i] / scale);
+                shape.minY = std::min(shape.minY, -values[i + 1] / scale);
+                shape.maxY = std::max(shape.maxY, -values[i + 1] / scale);
+            }
+        }
+        shapes.push_back(shape);
+    }
+    return shapes;
+}
+
+// The node a title names: the text before the colon that starts its temperature.
+std::string nodeOfLabel(const std::string& label) {
+    return label.substr(0, label.find(':'));
+}
+
+const SvgShape* findShape(const std::vector<SvgShape>& shapes, const std::string& node) {
+    for (const auto& shape : shapes) {
+        if (nodeOfLabel(shape.label) == node) return &shape;
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+TEST_CASE("Ring: the temperature field draws both legs where they stand", "[temperature][ring-network][painter]") {
+    // The field is read from the SVG's element coordinates. The first leg's axis stands at x = 0, so its
+    // far-side crossings (x < 0) and its own left edge lie on what used to be bare canvas.
+    const char* dirName = std::getenv("MKF_THERMAL_SVG_DIR");
+    const auto outDir = dirName != nullptr && std::string(dirName) != "" ? std::filesystem::path(dirName)
+                                                                         : std::filesystem::temp_directory_path();
+    std::filesystem::create_directories(outDir);
+    const double tolerance = 5e-6;   // m: the SVG keeps one decimal of its 30000 units per metre
+
+    for (const std::string id : {"F-UI-AB", "F-UI-B", "F-UI-SPACER", "F-UI-TAPE", "F-UI-TAPE-B"}) {
+        CAPTURE(id);
+        Settings::GetInstance().reset();
+        auto magnetic = ringFixture(id);
+        auto solved = ringSolve(magnetic, 2.0, 0.01);
+        std::map<std::string, double> temperatures;
+        for (const auto& node : solved.nodes) temperatures[node.name] = node.temperature;
+
+        OpenMagnetics::Painter painter(outDir / ("thermal_ring_" + id + ".svg"));
+        painter.paint_temperature_field(magnetic, temperatures, true);
+        const auto shapes = readSvgShapes(painter.export_svg());
+
+        auto core = magnetic.get_core();
+        auto processed = core.get_processed_description().value();
+        auto columns = processed.get_columns();
+        REQUIRE(columns.size() == 2);
+
+        // The background is the first shape drawn; the colour bar is the untitled rest.
+        std::vector<SvgShape> untitled;
+        for (const auto& shape : shapes) if (shape.label.empty()) untitled.push_back(shape);
+        REQUIRE(untitled.size() > 2);
+        const SvgShape background = untitled.front();
+        double barLeft = std::numeric_limits<double>::max();
+        for (size_t i = 1; i < untitled.size(); ++i) barLeft = std::min(barLeft, untitled[i].minX);
+
+        // Everything drawn with a name lies inside the background, left of the colour bar.
+        for (const auto& shape : shapes) {
+            if (shape.label.empty()) continue;
+            CAPTURE(shape.label);
+            CHECK(shape.minX >= background.minX - tolerance);
+            CHECK(shape.maxX <= background.maxX + tolerance);
+            CHECK(shape.minY >= background.minY - tolerance);
+            CHECK(shape.maxY <= background.maxY + tolerance);
+            CHECK(shape.maxX <= barLeft + tolerance);
+        }
+
+        // Each leg at its own x, full width and height; the first leg from its left edge.
+        for (size_t i = 0; i < 2; ++i) {
+            const auto* leg = findShape(shapes, "Core_Column_" + std::to_string(i));
+            REQUIRE(leg != nullptr);
+            CAPTURE(i);
+            CHECK_THAT(leg->centreX(), Catch::Matchers::WithinAbs(columns[i].get_coordinates()[0], tolerance));
+            CHECK_THAT(leg->maxX - leg->minX, Catch::Matchers::WithinAbs(columns[i].get_width(), tolerance));
+            CHECK_THAT(leg->maxY - leg->minY, Catch::Matchers::WithinAbs(columns[i].get_height(), tolerance));
+        }
+        const size_t lower = columns[0].get_coordinates()[0] <= columns[1].get_coordinates()[0] ? 0 : 1;
+        const auto* firstLeg = findShape(shapes, "Core_Column_" + std::to_string(lower));
+        CHECK_THAT(firstLeg->minX, Catch::Matchers::WithinAbs(columns[lower].get_coordinates()[0] - columns[lower].get_width() / 2.0, tolerance));
+        CHECK(firstLeg->minX < 0);
+
+        // Each yoke at its own thickness, over both legs. The plate of a piece-and-plate core is the top yoke.
+        const double yokes = processed.get_height() - columns[0].get_height();
+        double top = yokes / 2.0, bottom = yokes / 2.0;
+        if (core.get_functional_description().get_type() == CoreType::PIECE_AND_PLATE) {
+            auto dimensions = flatten_dimensions(core.resolve_shape().get_dimensions().value());
+            if (dimensions.contains("B2")) {
+                top = dimensions["B2"];
+                bottom = yokes - top;
+            }
+        }
+        const double planMinX = columns[lower].get_coordinates()[0] - columns[lower].get_width() / 2.0;
+        const double planMaxX = columns[1 - lower].get_coordinates()[0] + columns[1 - lower].get_width() / 2.0;
+        for (const auto& [name, thickness] : std::vector<std::pair<std::string, double>>{{"Core_Top_Yoke", top}, {"Core_Bottom_Yoke", bottom}}) {
+            const auto* yoke = findShape(shapes, name);
+            REQUIRE(yoke != nullptr);
+            CAPTURE(name, thickness);
+            CHECK_THAT(yoke->maxY - yoke->minY, Catch::Matchers::WithinAbs(thickness, tolerance));
+            CHECK_THAT(yoke->minX, Catch::Matchers::WithinAbs(planMinX, tolerance));
+            CHECK_THAT(yoke->maxX, Catch::Matchers::WithinAbs(planMaxX, tolerance));
+        }
+
+        // Every second crossing is drawn at its own x, and a leg with crossings gets each tape's far side
+        // mirrored about the leg's axis.
+        auto nearestLeg = [&](double x) {
+            return std::abs(x - columns[0].get_coordinates()[0]) <= std::abs(x - columns[1].get_coordinates()[0]) ? size_t{0} : size_t{1};
+        };
+        std::set<size_t> legsWithCrossings;
+        size_t crossings = 0, leftOfFirstLeg = 0;
+        for (const auto& turn : magnetic.get_coil().get_turns_description().value()) {
+            if (!turn.get_additional_coordinates()) continue;
+            legsWithCrossings.insert(nearestLeg(turn.get_coordinates()[0]));
+            for (const auto& crossing : turn.get_additional_coordinates().value()) {
+                ++crossings;
+                if (crossing[0] < columns[lower].get_coordinates()[0]) ++leftOfFirstLeg;
+                // One crossing per turn here, titled "<turn>_outer".
+                const auto* drawn = findShape(shapes, turn.get_name() + "_outer");
+                REQUIRE(drawn != nullptr);
+                CHECK_THAT(drawn->centreX(), Catch::Matchers::WithinAbs(crossing[0], tolerance));
+            }
+        }
+        CHECK(crossings > 0);
+        // The room-side crossings of the first leg stand at x < its axis; a coil on the second leg alone has none there.
+        if (id != "F-UI-B" && id != "F-UI-TAPE-B") CHECK(leftOfFirstLeg > 0);
+        size_t tapes = 0;
+        for (const auto& shape : shapes) {
+            const std::string node = nodeOfLabel(shape.label);
+            if (node.rfind("L_", 0) != 0 || node.find("far side") != std::string::npos) continue;
+            ++tapes;
+            const size_t leg = nearestLeg(shape.centreX());
+            const double axis = columns[leg].get_coordinates()[0];
+            const auto* far = findShape(shapes, node + " (far side)");
+            CAPTURE(node);
+            if (legsWithCrossings.count(leg)) {
+                REQUIRE(far != nullptr);
+                CHECK_THAT(far->centreX(), Catch::Matchers::WithinAbs(2.0 * axis - shape.centreX(), tolerance));
+                CHECK_THAT(far->maxX - far->minX, Catch::Matchers::WithinAbs(shape.maxX - shape.minX, tolerance));
+                CHECK_THAT(far->centreY(), Catch::Matchers::WithinAbs(shape.centreY(), tolerance));
+            } else {
+                CHECK(far == nullptr);
+            }
+        }
+        if (id.rfind("F-UI-TAPE", 0) == 0) CHECK(tapes > 0);
+    }
 }

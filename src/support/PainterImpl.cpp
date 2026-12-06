@@ -3764,8 +3764,104 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
         fullHeight = coreHeight * _extraDimension;
     }
 
+    // A two-leg core (C, U, UR, UT, UI) is drawn where its parts stand: each leg at its own x, full width, each
+    // yoke at its own thickness, and the second crossings of the turns and the far sides of the tapes on the canvas.
+    // The extent is worked out first, so the background and the colour bar both follow it. The concentric families
+    // keep their half view, which starts at x = 0.
+    const bool isRing = family == MAS::CoreShapeFamily::C || family == MAS::CoreShapeFamily::U ||
+                        family == MAS::CoreShapeFamily::UR || family == MAS::CoreShapeFamily::UT ||
+                        family == MAS::CoreShapeFamily::UI;
+    double ringMinX = 0, ringMaxX = 0, ringMinY = 0, ringMaxY = 0;
+    double ringLegsMinX = 0, ringLegsMaxX = 0;   // the legs alone: the yokes span these, not the turns
+    double ringLegHeight = 0, ringTopYoke = 0, ringBottomYoke = 0;
+    std::set<size_t> ringLegsWithCrossings;
+    // The leg whose axis is nearest to x: a coil sits on one side of its leg, and the window is shared at its midline.
+    auto nearestLeg = [&](double x) {
+        size_t nearest = 0;
+        for (size_t i = 1; i < columns.size(); ++i) {
+            if (std::abs(x - columns[i].get_coordinates()[0]) < std::abs(x - columns[nearest].get_coordinates()[0])) {
+                nearest = i;
+            }
+        }
+        return nearest;
+    };
+    if (isRing) {
+        ringLegHeight = columns[0].get_height();
+        const double yokes = coreHeight - ringLegHeight;
+        ringTopYoke = yokes / 2;
+        ringBottomYoke = yokes / 2;
+        // The plate of a piece-and-plate core is the top yoke, B2 thick.
+        if (core.get_functional_description().get_type() == CoreType::PIECE_AND_PLATE) {
+            auto dimensions = flatten_dimensions(core.resolve_shape().get_dimensions().value());
+            if (dimensions.contains("B2")) {
+                ringTopYoke = dimensions["B2"];
+                ringBottomYoke = yokes - ringTopYoke;
+            }
+        }
+        ringMinX = std::numeric_limits<double>::max();
+        ringMaxX = std::numeric_limits<double>::lowest();
+        for (const auto& column : columns) {
+            ringMinX = std::min(ringMinX, column.get_coordinates()[0] - column.get_width() / 2);
+            ringMaxX = std::max(ringMaxX, column.get_coordinates()[0] + column.get_width() / 2);
+        }
+        ringLegsMinX = ringMinX;
+        ringLegsMaxX = ringMaxX;
+        ringMinY = -(ringLegHeight / 2 + ringBottomYoke);
+        ringMaxY = ringLegHeight / 2 + ringTopYoke;
+        auto widen = [&](double x, double y, double halfWidth, double halfHeight) {
+            ringMinX = std::min(ringMinX, x - halfWidth);
+            ringMaxX = std::max(ringMaxX, x + halfWidth);
+            ringMinY = std::min(ringMinY, y - halfHeight);
+            ringMaxY = std::max(ringMaxY, y + halfHeight);
+        };
+        if (coil.get_turns_description()) {
+            const auto ringTurns = coil.get_turns_description().value();
+            for (const auto& turn : ringTurns) {
+                if (turn.get_coordinates().size() < 2 || !turn.get_dimensions() || turn.get_dimensions().value().empty()) {
+                    continue;
+                }
+                const auto dimensions = turn.get_dimensions().value();
+                const double halfWidth = dimensions[0] / 2;
+                const double halfHeight = (dimensions.size() >= 2 ? dimensions[1] : dimensions[0]) / 2;
+                widen(turn.get_coordinates()[0], turn.get_coordinates()[1], halfWidth, halfHeight);
+                if (turn.get_additional_coordinates()) {
+                    ringLegsWithCrossings.insert(nearestLeg(turn.get_coordinates()[0]));
+                    for (const auto& crossing : turn.get_additional_coordinates().value()) {
+                        if (crossing.size() >= 2) {
+                            widen(crossing[0], crossing[1], halfWidth, halfHeight);
+                        }
+                    }
+                }
+            }
+        }
+        // A tape wraps its leg: when the leg's turns show their second crossings, the tape's far side stands
+        // at the mirror image of its near side about the leg's axis.
+        if (coil.get_layers_description()) {
+            const auto ringLayers = coil.get_layers_description().value();
+            for (const auto& layer : ringLayers) {
+                if (layer.get_type() != MAS::ElectricalType::INSULATION || layer.get_coordinates().size() < 2 ||
+                    layer.get_dimensions().size() < 2) {
+                    continue;
+                }
+                const double x = layer.get_coordinates()[0];
+                widen(x, layer.get_coordinates()[1], layer.get_dimensions()[0] / 2, layer.get_dimensions()[1] / 2);
+                const size_t leg = nearestLeg(x);
+                if (ringLegsWithCrossings.count(leg)) {
+                    widen(2 * columns[leg].get_coordinates()[0] - x, layer.get_coordinates()[1],
+                          layer.get_dimensions()[0] / 2, layer.get_dimensions()[1] / 2);
+                }
+            }
+        }
+    }
+
     // Add ambient temperature background covering the full area (core + winding window)
-    if (family != MAS::CoreShapeFamily::T) {
+    if (isRing) {
+        auto ambientColor = uint_to_hex(get_uint_color_from_palette(0.0, palette), "#");
+        std::string bgClassName = generate_random_string();
+        _root.style("." + bgClassName).set_attr("fill", ambientColor).set_attr("opacity", "1.0");
+        paint_rectangle((ringMinX + ringMaxX) / 2, (ringMinY + ringMaxY) / 2, ringMaxX - ringMinX, ringMaxY - ringMinY, bgClassName, shapes);
+    }
+    else if (family != MAS::CoreShapeFamily::T) {
         auto ambientColor = uint_to_hex(get_uint_color_from_palette(0.0, palette), "#");
         std::string bgClassName = generate_random_string();
         _root.style("." + bgClassName).set_attr("fill", ambientColor).set_attr("opacity", "1.0");
@@ -3796,7 +3892,12 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
             
             // Determine column position in 2D view (matching paint_two_piece_set_core)
             double xCoord, colWidth, colHeight;
-            if (column.get_type() == ColumnType::CENTRAL) {
+            if (isRing) {
+                xCoord = column.get_coordinates()[0];
+                colWidth = column.get_width();
+                colHeight = column.get_height();
+            }
+            else if (column.get_type() == ColumnType::CENTRAL) {
                 // Central column: x from 0 to mainColumnWidth/2
                 xCoord = showingMainColumnWidth / 2;
                 colWidth = showingMainColumnWidth;
@@ -3833,10 +3934,19 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
         // Top yoke: from y=mainColumnHeight/2 to y=coreHeight/2, full width
         double yokeHeight = (coreHeight - mainColumnHeight) / 2;
         double yokeY = mainColumnHeight / 2 + yokeHeight / 2;
+        double yokeX = showingCoreWidth / 2;
+        double yokeWidth = showingCoreWidth;
+        if (isRing) {
+            // Over both legs, from the first leg's left edge, at its own thickness
+            yokeHeight = ringTopYoke;
+            yokeY = ringLegHeight / 2 + yokeHeight / 2;
+            yokeX = (ringLegsMinX + ringLegsMaxX) / 2;
+            yokeWidth = ringLegsMaxX - ringLegsMinX;
+        }
         
             std::string cssClassName = generate_random_string();
             _root.style("." + cssClassName).set_attr("fill", color).set_attr("opacity", 1.0);
-            paint_rectangle(showingCoreWidth / 2, yokeY, showingCoreWidth, yokeHeight, cssClassName, shapes, 0, {0, 0}, label);
+            paint_rectangle(yokeX, yokeY, yokeWidth, yokeHeight, cssClassName, shapes, 0, {0, 0}, label);
         }
     }
     
@@ -3858,10 +3968,18 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
         // Bottom yoke: from y=-coreHeight/2 to y=-mainColumnHeight/2, full width
         double yokeHeight = (coreHeight - mainColumnHeight) / 2;
         double yokeY = -(mainColumnHeight / 2 + yokeHeight / 2);
+        double yokeX = showingCoreWidth / 2;
+        double yokeWidth = showingCoreWidth;
+        if (isRing) {
+            yokeHeight = ringBottomYoke;
+            yokeY = -(ringLegHeight / 2 + yokeHeight / 2);
+            yokeX = (ringLegsMinX + ringLegsMaxX) / 2;
+            yokeWidth = ringLegsMaxX - ringLegsMinX;
+        }
         
             std::string cssClassName = generate_random_string();
             _root.style("." + cssClassName).set_attr("fill", color).set_attr("opacity", 1.0);
-            paint_rectangle(showingCoreWidth / 2, yokeY, showingCoreWidth, yokeHeight, cssClassName, shapes, 0, {0, 0}, label);
+            paint_rectangle(yokeX, yokeY, yokeWidth, yokeHeight, cssClassName, shapes, 0, {0, 0}, label);
         }
     }
     
@@ -4223,6 +4341,12 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
                                 std::string cssClassName = generate_random_string();
                                 _root.style("." + cssClassName).set_attr("fill", color).set_attr("opacity", "1.0");
                                 paint_rectangle(xCoord, yCoord, width, height, cssClassName, shapes, 0, {0, 0}, label);
+                                // The far side of the wrap: the near side mirrored about its leg's axis
+                                if (isRing && ringLegsWithCrossings.count(nearestLeg(xCoord))) {
+                                    const double axis = columns[nearestLeg(xCoord)].get_coordinates()[0];
+                                    paint_rectangle(2 * axis - xCoord, yCoord, width, height, cssClassName, shapes, 0, {0, 0},
+                                                    name + " (far side): " + stream.str() + " °C");
+                                }
                             }
                             break;
                         }
@@ -4455,6 +4579,12 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
             maxX = halfWidth;
             minY = -halfWidth;
             maxY = halfWidth;
+        } else if (isRing) {
+            minX = ringMinX;
+            maxX = ringMaxX;
+            double verticalMargin = coreHeight * 0.1;
+            minY = ringMinY - verticalMargin;
+            maxY = ringMaxY + verticalMargin;
         } else {
             // Concentric cores: start at x=0
             minX = 0;
@@ -4502,9 +4632,11 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
         
         // Position color bar on the right with some margin
         double marginFactor = 0.15;  // 15% margin from rightmost geometry
-        double barWidth = (maxX - 0) * 0.08;  // 8% of horizontal extent
+        // A two-leg core's picture starts at its own left edge, which can be left of x = 0
+        const double extentLeft = isRing ? minX : 0.0;
+        double barWidth = (maxX - extentLeft) * 0.08;  // 8% of horizontal extent
         double barHeight = (maxY - minY) * 0.7;  // 70% of vertical extent
-        double barX = maxX + (maxX - 0) * marginFactor;
+        double barX = maxX + (maxX - extentLeft) * marginFactor;
         double barY = (maxY + minY) / 2;
         
         // Draw white background box for color bar area (very tight fit)
