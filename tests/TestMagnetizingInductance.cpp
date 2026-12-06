@@ -66,7 +66,7 @@ namespace {
         core = OpenMagneticsTesting::get_quick_core(coreShape, gapping, numberStacks, coreMaterial);
     }
 
-    TEST_CASE("Test_Inductance_Ferrite_Ground", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Inductance_Ferrite_Ground", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -94,7 +94,7 @@ namespace {
         REQUIRE_THAT(expectedValue, Catch::Matchers::WithinAbs(magnetizingInductance, max_error * expectedValue));
     }
 
-    TEST_CASE("Test_Inductance_Ferrite_Web", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Inductance_Ferrite_Web", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -135,7 +135,7 @@ namespace {
         CHECK(computedMagnetizingInductance > 0);
     }
 
-    TEST_CASE("Test_Inductance_Powder_Web", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Inductance_Powder_Web", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -196,7 +196,7 @@ namespace {
         CHECK(computedMagnetizingInductance > 0);
     }
 
-    TEST_CASE("Test_Inductance_High_Flux_40_Web", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Inductance_High_Flux_40_Web", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -218,7 +218,7 @@ namespace {
         CHECK(computedMagnetizingInductance > 0);
     }
 
-    TEST_CASE("Test_Inductance_Ferrite_Spacer", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Inductance_Ferrite_Spacer", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -246,7 +246,7 @@ namespace {
         REQUIRE_THAT(expectedValue, Catch::Matchers::WithinAbs(magnetizingInductance, max_error * expectedValue));
     }
 
-    TEST_CASE("Test_Inductance_Ferrite_Ground_Few_Turns", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Inductance_Ferrite_Ground_Few_Turns", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -274,7 +274,7 @@ namespace {
         REQUIRE_THAT(expectedValue, Catch::Matchers::WithinAbs(magnetizingInductance, max_error * expectedValue));
     }
 
-    TEST_CASE("Test_Inductance_Powder", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Inductance_Powder", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -302,7 +302,7 @@ namespace {
         REQUIRE_THAT(expectedValue, Catch::Matchers::WithinAbs(magnetizingInductance, max_error * expectedValue));
     }
 
-    TEST_CASE("Test_NumberTurns_Ferrite_Ground", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_NumberTurns_Ferrite_Ground", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -329,7 +329,7 @@ namespace {
         REQUIRE_THAT(expectedValue, Catch::Matchers::WithinAbs(numberTurns, max_error * expectedValue));
     }
 
-    TEST_CASE("Test_NumberTurns_Powder", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_NumberTurns_Powder", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -436,7 +436,7 @@ namespace {
         REQUIRE(legacyNoCoil == withCoil);
     }
 
-    TEST_CASE("Test_Gapping_Ferrite_Ground", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Gapping_Ferrite_Ground", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -469,7 +469,7 @@ namespace {
     // a saturated permeability and returned the residual gap for any target above ~20 µH.
     // The bias is now solved on the material's own B-H curve, so the gap is real and the
     // bias-aware inductance of the gapped core lands on the target.
-    TEST_CASE("Test_Gapping_With_Dc_Bias_Does_Not_Collapse_To_Residual", "[physical-model][magnetizing-inductance][gapping][dc-bias][smoke-test]") {
+    TEST_CASE("Test_Gapping_With_Dc_Bias_Does_Not_Collapse_To_Residual", "[physical-model][magnetizing-inductance][gapping][dc-bias]") {
         settings.reset();
         clear_databases();
         double dcCurrent = 2;
@@ -505,7 +505,7 @@ namespace {
         settings.reset();
     }
 
-    TEST_CASE("Test_Gapping_U_Shape_Ferrite_Ground", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Gapping_U_Shape_Ferrite_Ground", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -533,7 +533,7 @@ namespace {
         REQUIRE_THAT(expectedValue, Catch::Matchers::WithinAbs(gapping[0].get_length(), max_error * expectedValue));
     }
 
-    TEST_CASE("Test_Gapping_Ferrite_Distributed", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Gapping_Ferrite_Distributed", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -610,7 +610,7 @@ namespace {
     // 10 A peak-to-peak, and Test_Gapping_Web asks 4.65 µH of its single turn instead of 4.65 mH
     // (a thousand times the ungapped AL of an ETD 54). The cases still exercise what they were
     // written for: the web JSON goes through distributed / ground gapping without crashing.
-    TEST_CASE("Test_Gapping_Classic_Web", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Gapping_Classic_Web", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -681,7 +681,7 @@ namespace {
         REQUIRE(gapping.size() == 5);
     }
 
-    TEST_CASE("Test_Gapping_Bias_Beyond_Saturation_Throws", "[physical-model][magnetizing-inductance][gapping][dc-bias][smoke-test]") {
+    TEST_CASE("Test_Gapping_Bias_Beyond_Saturation_Throws", "[physical-model][magnetizing-inductance][gapping][dc-bias]") {
         settings.reset();
         clear_databases();
         // 46 A of DC through 40 turns asking 412 µH on an ETD 29 puts ~6 T in the ferrite: no gap
@@ -705,7 +705,7 @@ namespace {
         settings.reset();
     }
 
-    TEST_CASE("Test_Gapping_Web", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Gapping_Web", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -760,7 +760,7 @@ namespace {
         }
     }
 
-    TEST_CASE("Test_Magnetizing_Inductance", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Magnetizing_Inductance", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -821,7 +821,7 @@ namespace {
         }
     }
 
-    TEST_CASE("Test_Gapping_Web_No_Voltage", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Gapping_Web_No_Voltage", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -882,7 +882,7 @@ namespace {
         REQUIRE(refused);
     }
 
-    TEST_CASE("Test_Inductance_Ferrite_Web_No_Voltage", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Inductance_Ferrite_Web_No_Voltage", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -956,7 +956,7 @@ namespace {
         }
     }
 
-    TEST_CASE("Test_Magnetizing_Inductance_Toroid", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Magnetizing_Inductance_Toroid", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -1036,7 +1036,7 @@ namespace {
         CHECK(!gappedOutput.get_reluctance_per_gap()->empty());
     }
 
-    TEST_CASE("Test_Magnetizing_Inductance_Toroid_Stacks", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Magnetizing_Inductance_Toroid_Stacks", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -1075,7 +1075,7 @@ namespace {
         REQUIRE_THAT(expectedValue, Catch::Matchers::WithinAbs(magnetizingInductance2Stacks, max_error * expectedValue));
     }
 
-    TEST_CASE("Test_Magnetizing_Inductance_RM14_20", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Magnetizing_Inductance_RM14_20", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -1102,7 +1102,7 @@ namespace {
         CHECK(computedMagnetizingInductance > 0);
     }
 
-    TEST_CASE("Test_Magnetizing_Inductance_Error_Web_0", "[physical-model][magnetizing-inductance][bug][smoke-test]") {
+    TEST_CASE("Test_Magnetizing_Inductance_Error_Web_0", "[physical-model][magnetizing-inductance][bug]") {
         settings.reset();
         clear_databases();
 
@@ -1133,7 +1133,7 @@ namespace {
         REQUIRE_THAT(expectedValue, Catch::Matchers::WithinAbs(magnetizingInductance, max_error * expectedValue));
     }
 
-    TEST_CASE("Test_Magnetizing_Inductance_Error_Web_1", "[physical-model][magnetizing-inductance][bug][smoke-test]") {
+    TEST_CASE("Test_Magnetizing_Inductance_Error_Web_1", "[physical-model][magnetizing-inductance][bug]") {
         settings.reset();
         clear_databases();
 
@@ -1171,7 +1171,7 @@ namespace {
         to_json(result, core);
     }
 
-    TEST_CASE("Test_Inductance_Powder_E_65", "[physical-model][magnetizing-inductance][smoke-test]") {
+    TEST_CASE("Test_Inductance_Powder_E_65", "[physical-model][magnetizing-inductance]") {
         settings.reset();
         clear_databases();
 
@@ -1234,7 +1234,7 @@ namespace {
         settings.reset();
     }
 
-    TEST_CASE("Test_Inductance_Bug_Web_0", "[physical-model][magnetizing-inductance][bug][smoke-test]") {
+    TEST_CASE("Test_Inductance_Bug_Web_0", "[physical-model][magnetizing-inductance][bug]") {
         settings.reset();
         clear_databases();
 
@@ -1274,7 +1274,7 @@ namespace {
         CHECK(computedMagnetizingInductance > 0);
     }
 
-    TEST_CASE("Test_Magnetizing_Inductance_Error_Web_2", "[physical-model][magnetizing-inductance][bug][smoke-test]") {
+    TEST_CASE("Test_Magnetizing_Inductance_Error_Web_2", "[physical-model][magnetizing-inductance][bug]") {
         settings.reset();
         clear_databases();
 
@@ -1305,7 +1305,7 @@ namespace {
         REQUIRE_THAT(expectedValue, Catch::Matchers::WithinAbs(magnetizingInductance, max_error * expectedValue));
     }
 
-    TEST_CASE("Test_Magnetizing_Inductance_Error_Web_3", "[physical-model][magnetizing-inductance][bug][smoke-test]") {
+    TEST_CASE("Test_Magnetizing_Inductance_Error_Web_3", "[physical-model][magnetizing-inductance][bug]") {
         settings.reset();
         clear_databases();
 
@@ -2112,7 +2112,7 @@ TEST_CASE("Test_ABT907_Flybuck_Flux_Density_Dc_Offset_Uses_Net_Mmf_Anchor",
 // model exactly (the regions sum to the piece), a stiffer post must raise the inductance but
 // never past the all-stiff body, a plastic-bobbin post must lower it and land on the analytic
 // series sum, and a DC bias must pull it down through each region's own knee.
-TEST_CASE("Test_Molded_Per_Region_Inductance", "[physical-model][magnetizing-inductance][molded][abt-1002]") {
+TEST_CASE("Test_Molded_Per_Region_Inductance", "[physical-model][magnetizing-inductance][molded][abt-1002]" "[smoke-test]") {
     settings.reset();
     clear_databases();
     double numberTurns = 12;
@@ -2481,7 +2481,7 @@ TEST_CASE("Test_Volt_Seconds_That_Saturate_The_Core_Are_Refused_Before_The_Dc_Bi
     CHECK(inductance <= 67e-6);
 }
 
-TEST_CASE("Test_Magnetic_Flux_Density_Dcm_Flyback_Keeps_The_Dead_Time", "[physical-model][magnetizing-inductance][abt-1467]") {
+TEST_CASE("Test_Magnetic_Flux_Density_Dcm_Flyback_Keeps_The_Dead_Time", "[physical-model][magnetizing-inductance][abt-1467]" "[smoke-test]") {
     // ABT #1467: the core-loss path routes a flyback-labelled multi-winding operating point to the
     // multiport-inductor branch, which rebuilt the magnetizing current as a triangle rising over D
     // and falling over all of 1 - D. A DCM flyback's flux is flat through the dead time (0 V on
@@ -3073,7 +3073,7 @@ TEST_CASE("Test_Magnetizing_Current_Through_Zero_Keeps_The_Small_Signal_Load_Lin
     check_small_signal_load_line_abt1942(-2.0, true);
 }
 
-TEST_CASE("Test_Magnetomotive_Force_For_Flux_Density_Throws_Past_The_Curve", "[physical-model][permeability][dc-bias][abt-1942]") {
+TEST_CASE("Test_Magnetomotive_Force_For_Flux_Density_Throws_Past_The_Curve", "[physical-model][permeability][dc-bias][abt-1942]" "[smoke-test]") {
     // ABT #1942 (Alf, 2026-10-18, no silent extrapolation): the inverse load line reads the magnetisation curve and
     // nothing beyond it. On the table it inverts the forward crossing; past the table's last point (1000 Hsat) it
     // throws instead of going on along the vacuum slope: a SaturationException above the material's B_sat, and a
@@ -3533,7 +3533,7 @@ TEST_CASE("Test_Number_Turns_From_Inductance_Nominal_Minimises_Worst_Point", "[p
     }
 }
 
-TEST_CASE("Test_Number_Turns_From_Inductance_Maximum_Holds_At_Every_Operating_Point", "[physical-model][magnetizing-inductance][multi-operating-point]") {
+TEST_CASE("Test_Number_Turns_From_Inductance_Maximum_Holds_At_Every_Operating_Point", "[physical-model][magnetizing-inductance][multi-operating-point]" "[smoke-test]") {
     // A maximum is a ceiling: the fewest turns any point asks for, at or below the maximum at every point.
     const json requirement = {{"nominal", 22e-6}, {"minimum", 17.6e-6}, {"maximum", 26.4e-6}};
     auto magnetic = powder_toroid("T 21/12/14");
@@ -3560,6 +3560,88 @@ TEST_CASE("Test_Number_Turns_From_Inductance_Maximum_Holds_At_Every_Operating_Po
             exceeds = exceeds || inductance_at(model, magnetic, numberTurns + 1, inputs, operatingPointIndex) > 26.4e-6;
         }
         CHECK(exceeds);
+    }
+}
+
+TEST_CASE("Test_Number_Turns_Target_At_Least_Minimum_Is_Fewest_Clearing_Floor", "[physical-model][magnetizing-inductance][turns-target]") {
+    // A minimum-only requirement on a powder toroid (T 120/70/40, KDM KPH-HT 26, >= 155 uH, at 0 A dc with a 4 A
+    // peak-to-peak ripple). The default solve resolves the requirement to its minimum and rounds to the NEAREST
+    // count, which lies under the floor here; TurnsTarget::AT_LEAST_MINIMUM answers the fewest turns that clear it.
+    const json requirement = {{"minimum", 155e-6}};
+    auto magnetic = powder_toroid("T 120/70/40", "KDM KPH-HT 26");
+    MagnetizingInductance model(ReluctanceModels::ZHANG);
+    auto inputs = buck_like_inputs({0.0}, requirement);
+
+    int nearestTurns = model.calculate_number_turns_from_gapping_and_inductance(magnetic.get_core(), magnetic.get_coil(), &inputs);
+    INFO("default (nearest) " << nearestTurns << " turns, " << inductance_at(model, magnetic, nearestTurns, inputs, 0) * 1e6 << " uH");
+    // The premise: the nearest count is under the minimum.
+    REQUIRE(inductance_at(model, magnetic, nearestTurns, inputs, 0) < 155e-6);
+
+    int numberTurns = model.calculate_number_turns_from_gapping_and_inductance(magnetic.get_core(), magnetic.get_coil(), &inputs, TurnsTarget::AT_LEAST_MINIMUM);
+    INFO("at least the minimum: " << numberTurns << " turns");
+    CHECK(inductance_at(model, magnetic, numberTurns, inputs, 0) >= 155e-6);
+    CHECK(inductance_at(model, magnetic, numberTurns - 1, inputs, 0) < 155e-6);
+
+    // The requirement carries only a minimum: the other targets have no bound to meet.
+    CHECK_THROWS_AS(model.calculate_number_turns_from_gapping_and_inductance(magnetic.get_core(), magnetic.get_coil(), &inputs, TurnsTarget::NEAREST_NOMINAL),
+                    InvalidInputException);
+    try {
+        model.calculate_number_turns_from_gapping_and_inductance(magnetic.get_core(), magnetic.get_coil(), &inputs, TurnsTarget::AT_MOST_MAXIMUM);
+        FAIL("a maximum target on a requirement without a maximum must throw");
+    }
+    catch (const InvalidInputException& exception) {
+        CHECK(exception.code() == ErrorCode::MISSING_DATA);
+    }
+    auto targets = model.calculate_number_turns_for_targets(magnetic.get_core(), magnetic.get_coil(), &inputs);
+    REQUIRE(targets.atLeastMinimum.has_value());
+    CHECK(targets.atLeastMinimum.value() == numberTurns);
+    CHECK_FALSE(targets.nearestNominal.has_value());
+    CHECK_FALSE(targets.atMostMaximum.has_value());
+}
+
+TEST_CASE("Test_Number_Turns_Target_Bounds_Hold_At_Every_Operating_Point", "[physical-model][magnetizing-inductance][turns-target][multi-operating-point]") {
+    // The fixture of the multi-operating-point tests above: T 21/12/14 (75-Series 26), 22 uH nominal, 17.6 uH minimum,
+    // 26.4 uH maximum, a light point at 1 A dc and a heavy one at 10 A dc, in both orders.
+    const json requirement = {{"nominal", 22e-6}, {"minimum", 17.6e-6}, {"maximum", 26.4e-6}};
+    auto magnetic = powder_toroid("T 21/12/14");
+    MagnetizingInductance model(ReluctanceModels::ZHANG);
+    for (const auto& order : std::vector<std::vector<double>>{{1.0, 10.0}, {10.0, 1.0}}) {
+        auto inputs = buck_like_inputs(order, requirement);
+        INFO("first point " << order[0] << " A dc");
+
+        int fewest = model.calculate_number_turns_from_gapping_and_inductance(magnetic.get_core(), magnetic.get_coil(), &inputs, TurnsTarget::AT_LEAST_MINIMUM);
+        int nearest = model.calculate_number_turns_from_gapping_and_inductance(magnetic.get_core(), magnetic.get_coil(), &inputs, TurnsTarget::NEAREST_NOMINAL);
+        int largest = model.calculate_number_turns_from_gapping_and_inductance(magnetic.get_core(), magnetic.get_coil(), &inputs, TurnsTarget::AT_MOST_MAXIMUM);
+        INFO("at least minimum " << fewest << ", nearest nominal " << nearest << ", at most maximum " << largest);
+
+        // AT_LEAST_MINIMUM: at or above the minimum at every point, and one turn fewer falls under it somewhere.
+        bool fewerFallsUnder = false;
+        for (size_t operatingPointIndex = 0; operatingPointIndex < order.size(); ++operatingPointIndex) {
+            CHECK(inductance_at(model, magnetic, fewest, inputs, operatingPointIndex) >= 17.6e-6);
+            fewerFallsUnder = fewerFallsUnder || inductance_at(model, magnetic, fewest - 1, inputs, operatingPointIndex) < 17.6e-6;
+        }
+        CHECK(fewerFallsUnder);
+
+        // AT_MOST_MAXIMUM: at or below the maximum at every point, and one turn more exceeds it somewhere.
+        bool moreExceeds = false;
+        for (size_t operatingPointIndex = 0; operatingPointIndex < order.size(); ++operatingPointIndex) {
+            CHECK(inductance_at(model, magnetic, largest, inputs, operatingPointIndex) <= 26.4e-6);
+            moreExceeds = moreExceeds || inductance_at(model, magnetic, largest + 1, inputs, operatingPointIndex) > 26.4e-6;
+        }
+        CHECK(moreExceeds);
+
+        // NEAREST_NOMINAL is the default solve when the requirement carries a nominal.
+        CHECK(nearest == model.calculate_number_turns_from_gapping_and_inductance(magnetic.get_core(), magnetic.get_coil(), &inputs));
+        CHECK(fewest <= nearest);
+        CHECK(nearest <= largest);
+
+        auto targets = model.calculate_number_turns_for_targets(magnetic.get_core(), magnetic.get_coil(), &inputs);
+        REQUIRE(targets.atLeastMinimum.has_value());
+        REQUIRE(targets.nearestNominal.has_value());
+        REQUIRE(targets.atMostMaximum.has_value());
+        CHECK(targets.atLeastMinimum.value() == fewest);
+        CHECK(targets.nearestNominal.value() == nearest);
+        CHECK(targets.atMostMaximum.value() == largest);
     }
 }
 
@@ -3719,7 +3801,7 @@ TEST_CASE("Test_Gapping_Of_A_Line_Cycle_Record_Meets_Its_Target_Under_The_Induct
     settings.reset();
 }
 
-TEST_CASE("Test_Gapping_Of_A_Flyback_Near_The_Knee_Meets_Its_Target_Under_The_Inductance_Model", "[physical-model][magnetizing-inductance][gapping][dc-bias][abt-2502]") {
+TEST_CASE("Test_Gapping_Of_A_Flyback_Near_The_Knee_Meets_Its_Target_Under_The_Inductance_Model", "[physical-model][magnetizing-inductance][gapping][dc-bias][abt-2502]" "[smoke-test]") {
     // The ABT #1809 flyback (E 42/21/15 DMR96, 20:20, CCM 12 -> 14 A at 100 kHz). The gap solve used to size the gap
     // with the flux the target imposes through the needed reluctance, a straight line, while the inductance model
     // reads the design on the B(H) curve: near the knee the gap it returned for 70 uH read back 69.5 uH, for 75 uH
@@ -3781,4 +3863,266 @@ TEST_CASE("Test_Gapping_Of_A_Flyback_Near_The_Knee_Meets_Its_Target_Under_The_In
         REQUIRE_THROWS_AS(model.calculate_gapping_from_number_turns_and_inductance(core, coil, &beyondTheKnee, GappingType::GROUND, 7), SaturationException);
     }
     settings.reset();
+}
+
+namespace OpenMagnetics {
+Core get_core_with_ground_gapping(Core core, double gapLength);
+}
+
+namespace {
+// The ABT #2550 capture: Henry's LLC 150 W transformer (E 19/8/5 DMR25, 33:4:4, 239 kHz), with the settings it was
+// solved under. The inputs are processed by their constructor, as in the captured gap solve.
+struct LlcDmr25Fixture {
+    OpenMagnetics::Core core;
+    OpenMagnetics::Coil coil;
+    OpenMagnetics::Inputs inputs;
+};
+LlcDmr25Fixture load_llc_dmr25_fixture() {
+    auto path = std::filesystem::path{std::source_location::current().file_name()}
+                    .parent_path().append("testData").append("llc_e19_dmr25_gap_step_abt2550.json");
+    REQUIRE(std::filesystem::exists(path));
+    std::ifstream file(path);
+    json fixture = json::parse(file);
+    settings.set_allow_material_data_extrapolation(fixture["settings"]["allowMaterialDataExtrapolation"].get<bool>());
+    settings.set_allow_core_past_magnetisation_curve(fixture["settings"]["allowCorePastMagnetisationCurve"].get<bool>());
+    settings.set_coil_use_real_winding_geometry(fixture["settings"]["coilUseRealWindingGeometry"].get<bool>());
+    settings.set_coil_litz_deformation(fixture["settings"]["coilLitzDeformation"].get<bool>());
+    settings.set_core_losses_requested_model(CoreLossesModels::IGSE);
+    return {OpenMagnetics::Core(fixture["core"]), OpenMagnetics::Coil(fixture["coil"]), OpenMagnetics::Inputs(fixture["inputs"])};
+}
+}
+
+TEST_CASE("Test_Llc_Transformer_Magnetizing_Inductance_Is_Continuous_In_The_Gap_Without_A_DC_Bias", "[physical-model][magnetizing-inductance][dc-bias][abt-2560]") {
+    // ABT #2560 (Alf, 2026-11-24, "no DC for a balanced bipolar current"): the LLC's primary voltage is volt-second
+    // balanced and its windings' net ampere-turns average zero (the centre-tapped halves carry +3.13 A and -3.13 A), so
+    // its magnetizing current gets no DC anchor and the core sits at H_dc = 0. Before, the DC was anchored where the
+    // primary carries the magnetizing MMF alone, at the converter's L_m against this core's: an L-dependent bias that,
+    // on DMR25 (mu rising with H at a few A/m), gave the DC solve two roots. L(gap) stepped from 287.31 to 284.81 uH
+    // between these two gaps, 1e-16 m apart (H_dc 1.87 -> 0.90 A/m), and at 0.03 and 0.2 mm the solve settled on the
+    // saturated mu_r = 1 state: 0.83 uH, H_dc 2.0e5 A/m.
+    settings.reset();
+    auto fixture = load_llc_dmr25_fixture();
+    MagnetizingInductance model(ReluctanceModels::ZHANG);
+    const auto designOperatingPoint = fixture.inputs.get_operating_points()[0];
+    auto inductance_and_bias = [&](double gap) {
+        auto operatingPoint = designOperatingPoint;
+        auto result = model.calculate_inductance_and_magnetic_flux_density(get_core_with_ground_gapping(fixture.core, gap), fixture.coil, &operatingPoint);
+        auto dcBiasPoint = model.get_last_dc_bias_point();
+        REQUIRE(dcBiasPoint);
+        return std::make_pair(resolve_dimensional_values(result.first.get_magnetizing_inductance()), dcBiasPoint->magneticFieldDcBias);
+    };
+    // A flat magnetizing current read through the core: rounding leaves at most femtoamperes of mean, so H_dc is zero
+    // to within 1e-6 A/m, six orders below the 1.87 A/m of the step.
+    const double noBias = 1e-6;
+    {
+        auto [belowInductance, belowBias] = inductance_and_bias(9.232188587560001e-05);
+        auto [aboveInductance, aboveBias] = inductance_and_bias(9.232188587570001e-05);
+        INFO("L " << belowInductance * 1e6 << " -> " << aboveInductance * 1e6 << " uH, H_dc " << belowBias << " -> " << aboveBias << " A/m");
+        // 1e-16 m on a 0.0923 mm gap moves a continuous L(gap) by about 1e-12 of itself.
+        CHECK(fabs(aboveInductance / belowInductance - 1) < 1e-9);
+        CHECK(fabs(belowBias) < noBias);
+        CHECK(fabs(aboveBias) < noBias);
+    }
+    for (double gap : {0.03e-3, 0.2e-3}) {
+        auto [inductance, bias] = inductance_and_bias(gap);
+        INFO("gap " << gap * 1e3 << " mm: L " << inductance * 1e6 << " uH, H_dc " << bias << " A/m");
+        // The saturated state was 0.83 uH; the unbiased core gives hundreds of uH at these gaps.
+        CHECK(inductance > 100e-6);
+        CHECK(fabs(bias) < noBias);
+    }
+    settings.reset();
+}
+
+TEST_CASE("Test_Gapping_Under_DC_Bias_Settles_On_An_Llc_Transformer_Without_A_DC_Bias", "[physical-model][magnetizing-inductance][gapping][dc-bias][abt-2560]") {
+    // ABT #2560: the gap solve of the ABT #2550 capture (287 uH with 33 turns) settles once the LLC's magnetizing current
+    // carries no DC: L(gap) has no step for its bracket to close on.
+    settings.reset();
+    auto fixture = load_llc_dmr25_fixture();
+    MagnetizingInductance model(ReluctanceModels::ZHANG);
+    std::vector<CoreGap> gaps;
+    REQUIRE_NOTHROW(gaps = model.calculate_gapping_from_number_turns_and_inductance(fixture.core, fixture.coil, &fixture.inputs, GappingType::GROUND, 5));
+    REQUIRE(!gaps.empty());
+    auto operatingPoint = fixture.inputs.get_operating_points()[0];
+    OpenMagnetics::Core gappedCore = fixture.core;
+    gappedCore.get_mutable_functional_description().set_gapping(gaps);
+    gappedCore.process_gap_or_throw();
+    double inductance = resolve_dimensional_values(model.calculate_inductance_and_magnetic_flux_density(gappedCore, fixture.coil, &operatingPoint).first.get_magnetizing_inductance());
+    INFO("gap " << gaps[0].get_length() * 1e3 << " mm, L " << inductance * 1e6 << " uH");
+    // The returned gap is rounded to 0.01 mm; the design's band is 258.3-315.7 uH.
+    CHECK(inductance > 258.3e-6);
+    CHECK(inductance < 315.7e-6);
+    settings.reset();
+}
+
+TEST_CASE("Test_Magnetizing_Current_Keeps_Its_DC_Anchor_When_The_Currents_Carry_A_Real_DC", "[processor][inputs][magnetizing-current][dc-bias][abt-2560]") {
+    // ABT #2560: only a volt-second balanced voltage whose windings' net ampere-turns average zero loses its DC anchor.
+    // A flyback (DCM: dead-time anchor; CCM: peak anchor) and a forward (its reset anchor) keep theirs bit for bit:
+    // the DCs below are base dc14c67b's, from Inputs::calculate_magnetizing_current at the stated L (closed-axis
+    // trapezoid average, compared bit for bit). The balanced ones are measured as the sampled waveform they are (open
+    // axis, the frequency given: the convention the integration constant is removed in, ABT #1713). There the ABT #2550
+    // LLC had a 10.5 mA DC anchor on base and has none. The ABT #1469 DAB had none on base already (-6e-18 A); its
+    // 0.31 mA closed-axis "DC" was the trapezoid's reading of a mean-free sampled waveform, not an anchor.
+    settings.reset();
+    auto magnetizing_current_dc = [](const std::string& name, size_t operatingPointIndex, double magnetizingInductance) {
+        auto path = std::filesystem::path{std::source_location::current().file_name()}.parent_path().append("testData").append(name);
+        REQUIRE(std::filesystem::exists(path));
+        std::ifstream file(path);
+        json fixture = json::parse(file);
+        json inputs = fixture.contains("inputs") ? fixture["inputs"] : fixture;
+        std::vector<double> turnsRatios;
+        for (auto& turnsRatio : inputs["designRequirements"]["turnsRatios"]) {
+            turnsRatios.push_back(resolve_dimensional_values(turnsRatio.get<DimensionWithTolerance>()));
+        }
+        std::optional<std::vector<IsolationSide>> isolationSides;
+        if (inputs["designRequirements"].contains("isolationSides") && !inputs["designRequirements"]["isolationSides"].is_null()) {
+            isolationSides = inputs["designRequirements"]["isolationSides"].get<std::vector<IsolationSide>>();
+        }
+        auto operatingPoint = inputs["operatingPoints"][operatingPointIndex].get<OperatingPoint>();
+        auto magnetizingCurrent = OpenMagnetics::Inputs::calculate_magnetizing_current(operatingPoint, 0, magnetizingInductance, turnsRatios, false,
+                                                                                      std::nullopt, nullptr, isolationSides);
+        const auto waveform = magnetizingCurrent.get_waveform().value();
+        double peak = 0;
+        for (auto value : waveform.get_data()) {
+            peak = std::max(peak, fabs(value));
+        }
+        const double frequency = operatingPoint.get_excitations_per_winding()[0].get_frequency();
+        return std::make_tuple(OpenMagnetics::Inputs::calculate_waveform_average(waveform), peak,
+                               OpenMagnetics::Inputs::calculate_waveform_average(waveform, frequency));
+    };
+    CHECK(std::get<0>(magnetizing_current_dc("Test_Magnetizing_Current_Dcm_Flyback_Balanced.json", 0, 100e-6)) == 1.9891732283464538);
+    CHECK(std::get<0>(magnetizing_current_dc("fast_adviser_flyback_65W_bug.json", 0, 400e-6)) == 0.70878189991568286);
+    CHECK(std::get<0>(magnetizing_current_dc("fast_adviser_flyback_65W_bug.json", 1, 400e-6)) == 0.16916800921053957);
+    CHECK(std::get<0>(magnetizing_current_dc("abt2289_flyback_eq26_secondary_bundles.json", 0, 300e-6)) == 0.46198374413847576);
+    CHECK(std::get<0>(magnetizing_current_dc("abt2289_flyback_eq26_secondary_bundles.json", 1, 300e-6)) == -0.33373247392069172);
+    CHECK(std::get<0>(magnetizing_current_dc("forward-228w-19v-transformer.json", 0, 1.2e-3)) == 0.23856893490682998);
+    CHECK(std::get<0>(magnetizing_current_dc("forward-200k-5v-50a-transformer.json", 0, 500e-6)) == 0.19474489867900599);
+    for (auto [name, magnetizingInductance] : std::vector<std::pair<std::string, double>>{{"llc_e19_dmr25_gap_step_abt2550.json", 287e-6},
+                                                                                          {"abt1469_dab_1k5w_400v_48v_transformer.json", 1e-3}}) {
+        auto [closedAverage, peak, dc] = magnetizing_current_dc(name, 0, magnetizingInductance);
+        INFO(name << ": DC " << dc << " A, peak " << peak << " A");
+        // A mean-free integral: its average is rounding, far below a billionth of its peak.
+        CHECK(fabs(dc) < 1e-9 * peak);
+    }
+    settings.reset();
+}
+
+TEST_CASE("Test_Magnetizing_Inductance_Of_A_Stand_In_Coil_Reads_The_Design_Turns_Ratios", "[physical-model][magnetizing-inductance][dc-bias][abt-2560]") {
+    // ABT #2560 (Alf, 2026-11-25, "use the requirements' ratios"): the core adviser judges a transformer's cores with a
+    // one-winding stand-in coil, which has no turns for the windings it lacks. The balance test of the magnetizing
+    // current's DC sums every winding's ampere-turns, so it reads the design requirements' turns ratios; without them
+    // it throws MISSING_DATA instead of guessing them. On the ABT #2550 LLC (33:4:4), the stand-in then carries the
+    // same magnetizing current, and so the same inductance, as the coil with every winding.
+    settings.reset();
+    auto fixture = load_llc_dmr25_fixture();
+    REQUIRE(fixture.inputs.get_design_requirements().get_turns_ratios().size() == 2);
+    REQUIRE(fixture.coil.get_functional_description().size() == 3);
+    OpenMagnetics::Coil standIn;
+    standIn.set_bobbin(fixture.coil.get_bobbin());
+    standIn.get_mutable_functional_description().push_back(fixture.coil.get_functional_description()[0]);
+    const auto core = get_core_with_ground_gapping(fixture.core, 0.1e-3);
+    const auto designOperatingPoint = fixture.inputs.get_operating_points()[0];
+    auto inductance = [&](MagnetizingInductance& model, const OpenMagnetics::Coil& coil) {
+        auto operatingPoint = designOperatingPoint;
+        return resolve_dimensional_values(model.calculate_inductance_and_magnetic_flux_density(core, coil, &operatingPoint).first.get_magnetizing_inductance());
+    };
+
+    MagnetizingInductance fullModel(ReluctanceModels::ZHANG);
+    const double fullInductance = inductance(fullModel, fixture.coil);
+
+    MagnetizingInductance standInModel(ReluctanceModels::ZHANG);
+    standInModel.set_required_turns_ratios(magnetizing_model_turns_ratios(fixture.inputs));
+    const double standInInductance = inductance(standInModel, standIn);
+    INFO("full coil " << fullInductance * 1e6 << " uH, stand-in " << standInInductance * 1e6 << " uH");
+    CHECK(fabs(standInInductance / fullInductance - 1) < 1e-9);
+
+    auto missing_data_code = [&](MagnetizingInductance& model) {
+        std::optional<ErrorCode> code;
+        try {
+            inductance(model, standIn);
+        }
+        catch (const OpenMagneticsException& e) {
+            INFO(e.what());
+            code = e.code();
+        }
+        return code;
+    };
+    // No turns ratios given: the stand-in cannot sum its windings' ampere-turns.
+    MagnetizingInductance withoutRatios(ReluctanceModels::ZHANG);
+    auto code = missing_data_code(withoutRatios);
+    REQUIRE(code);
+    CHECK(code.value() == ErrorCode::MISSING_DATA);
+    // Design requirements without turns ratios: none to give.
+    auto inputsWithoutRatios = fixture.inputs;
+    inputsWithoutRatios.get_mutable_design_requirements().set_turns_ratios({});
+    CHECK(!magnetizing_model_turns_ratios(inputsWithoutRatios));
+    settings.reset();
+}
+
+// ABT #2739: the turns solve's saturation refusal advised "add turns" (which only raises the inductance and the flux
+// the solve is sizing for) and "add or widen the gap" on a toroid (which cannot be gapped). The refusal keeps its type,
+// its error code and the refused turn count; its remedy follows the core's shape family.
+namespace {
+OpenMagnetics::Magnetic ferrite_core_for_saturation_refusal(const std::string& shape, const std::string& type, const std::string& material,
+                                                           const json& gapping) {
+    return magnetic_autocomplete(OpenMagnetics::Magnetic(json{
+        {"core", {{"name", shape}, {"functionalDescription", {{"type", type}, {"shape", shape}, {"material", material},
+                                                              {"gapping", gapping}, {"numberStacks", 1}}}}},
+        {"coil", {{"bobbin", "Basic"}, {"functionalDescription", {{{"name", "Primary"}, {"numberTurns", 1}, {"numberParallels", 1},
+                                                                    {"isolationSide", "primary"}, {"wire", "Round 1.25 - Grade 1"}}}}}}}));
+}
+
+struct SizingRefusal {
+    bool refused = false;
+    OpenMagnetics::ErrorCode code = OpenMagnetics::ErrorCode::UNKNOWN_ERROR;
+    std::optional<int64_t> numberTurns;
+    std::string message;
+};
+
+SizingRefusal refusal_of_turns_solve(OpenMagnetics::Magnetic& magnetic, double inductance, double dcCurrent) {
+    settings.reset();
+    OpenMagnetics::Inputs inputs = buck_like_inputs({dcCurrent}, json{{"minimum", inductance}});
+    MagnetizingInductance model(ReluctanceModels::ZHANG);
+    SizingRefusal result;
+    try {
+        model.calculate_number_turns_from_gapping_and_inductance(magnetic.get_core(), magnetic.get_coil(), &inputs, DimensionalValues::MINIMUM);
+    }
+    catch (const SaturationException& e) {
+        result.refused = true;
+        result.code = e.code();
+        result.numberTurns = e.number_turns();
+        result.message = e.what();
+    }
+    return result;
+}
+}  // namespace
+
+TEST_CASE("Test_Sizing_Saturation_Refusal_Remedy_Fits_The_Core", "[physical-model][magnetizing-inductance][saturation][abt-2739][smoke-test]") {
+    SECTION("A toroid cannot be gapped: the remedy is a larger core, a lower-permeability material or lower volt-seconds / current") {
+        auto toroid = ferrite_core_for_saturation_refusal("T 25/15/10", "toroidal", "A06", json::array());
+        REQUIRE(toroid.get_core().get_shape_family() == CoreShapeFamily::T);
+        auto refusal = refusal_of_turns_solve(toroid, 100e-6, 2.0);
+        REQUIRE(refusal.refused);
+        CHECK(refusal.code == OpenMagnetics::ErrorCode::CALCULATION_CORE_SATURATES);
+        REQUIRE(refusal.numberTurns.has_value());
+        CHECK(refusal.numberTurns.value() > 0);
+        CHECK_THAT(refusal.message, Catch::Matchers::ContainsSubstring("larger core"));
+        CHECK_THAT(refusal.message, Catch::Matchers::ContainsSubstring("lower-permeability material"));
+        CHECK_THAT(refusal.message, Catch::Matchers::ContainsSubstring("volt-seconds or the current"));
+        CHECK_THAT(refusal.message, !Catch::Matchers::ContainsSubstring("widen the gap"));
+        CHECK_THAT(refusal.message, !Catch::Matchers::ContainsSubstring("Add turns"));
+    }
+    SECTION("A gappable core: add or widen the gap, a larger core or lower volt-seconds, and no 'add turns'") {
+        auto gapped = ferrite_core_for_saturation_refusal("E 42/21/15", "twoPieceSet", "A06",
+                                                          json::array({{{"type", "subtractive"}, {"length", 0.0001}}}));
+        REQUIRE(gapped.get_core().get_shape_family() != CoreShapeFamily::T);
+        auto refusal = refusal_of_turns_solve(gapped, 1000e-6, 30.0);
+        REQUIRE(refusal.refused);
+        CHECK(refusal.code == OpenMagnetics::ErrorCode::CALCULATION_CORE_SATURATES);
+        REQUIRE(refusal.numberTurns.has_value());
+        CHECK_THAT(refusal.message, Catch::Matchers::ContainsSubstring("add or widen the gap") || Catch::Matchers::ContainsSubstring("Add or widen the gap"));
+        CHECK_THAT(refusal.message, Catch::Matchers::ContainsSubstring("larger core"));
+        CHECK_THAT(refusal.message, Catch::Matchers::ContainsSubstring("lower the volt-seconds"));
+        CHECK_THAT(refusal.message, !Catch::Matchers::ContainsSubstring("Add turns"));
+        CHECK_THAT(refusal.message, !Catch::Matchers::ContainsSubstring("lower-permeability"));
+    }
 }

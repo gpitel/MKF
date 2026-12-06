@@ -8,6 +8,9 @@
 #include "TestingUtils.h"
 #include "json.hpp"
 #include <numbers>
+#include <fstream>
+#include <filesystem>
+#include <source_location>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -21,7 +24,7 @@ static std::pair<double, double> ae_le(CoreShape shape, CoreShapeFamily family) 
     return {ep.get_effective_area(), ep.get_effective_length()};
 }
 
-TEST_CASE("New shape families inherit parent geometry", "[corepiece][newfamilies]") {
+TEST_CASE("New shape families inherit parent geometry", "[corepiece][newfamilies]" "[smoke-test]") {
     // {parent shape name, parent family, child family}
     struct Case { std::string shapeName; CoreShapeFamily parent; CoreShapeFamily child; };
     std::vector<Case> cases = {
@@ -210,6 +213,163 @@ TEST_CASE("Test_Ui_Effective_Parameters_Match_Vendor_Catalogue", "[core][shape-f
         // tolerances; the derivation itself lands well inside 1% on these parts.
         CHECK_THAT(effectiveLength, Catch::Matchers::WithinRel(reference.effectiveLengthMillimetres, 0.05));
         CHECK_THAT(effectiveArea, Catch::Matchers::WithinRel(reference.effectiveAreaSquareMillimetres, 0.05));
+    }
+    settings.reset();
+}
+
+// ABT #2591: a U or U+I record that carries H gives BOTH legs as H (the datasheets draw two equal legs) and the
+// window between them as A - 2H; E is not used then, since some records only give it as a minimum or a reference
+// (UI 93/76/x: minimum 34.6). The return leg used to be A - E - H, 30.4 mm against 28.0 on UI 93/76/16, while the
+// drawn column was H wide. Checked on every H-carrying U/UI record, and on UI 93/76/16 against the catalogue set
+// I 93/28/16 (le 257 mm, Ae 450 mm2) within 1 % (the old return leg gave Ae 457.7 mm2, 1.7 % high).
+TEST_CASE("Test_U_Cores_With_H_Have_Two_Equal_Legs_And_The_Window_A_Leaves", "[core][shape-families][ui]") {
+    settings.reset();
+    clear_databases();
+
+    for (const std::string shapeName : {"UI 93/76/16", "UI 93/76/20", "UI 93/76/30", "UI 80/71.5/32", "U 11/4/6",
+                                        "U 22/21/6", "U 25/13/13", "U 25/16/12", "U 93/76/32"}) {
+        INFO(shapeName);
+        auto shape = find_core_shape_by_name(shapeName);
+        auto dimensions = flatten_dimensions(shape.get_dimensions().value());
+        REQUIRE(dimensions.count("H"));
+        double legWidth = dimensions["H"];
+        double window = dimensions["A"] - 2 * legWidth;
+
+        auto piece = CorePiece::factory(shape, true);
+        REQUIRE(piece != nullptr);
+        auto columns = piece->get_columns();
+        REQUIRE(columns.size() == 2);
+        CHECK_THAT(columns[0].get_width(), Catch::Matchers::WithinAbs(legWidth, 1e-6));
+        CHECK_THAT(columns[1].get_width(), Catch::Matchers::WithinAbs(legWidth, 1e-6));
+        CHECK_THAT(columns[1].get_coordinates()[0] - columns[0].get_coordinates()[0],
+                   Catch::Matchers::WithinAbs(legWidth + window, 1e-6));
+        CHECK_THAT(piece->get_winding_window().get_width().value(), Catch::Matchers::WithinAbs(window, 1e-6));
+    }
+
+    auto piece = CorePiece::factory(find_core_shape_by_name("UI 93/76/16"), true);
+    auto [c1, c2, minimumArea] = piece->get_shape_constants();
+    CHECK_THAT(c1 * c1 / c2 * 1000, Catch::Matchers::WithinRel(257.0, 0.01));
+    CHECK_THAT(c1 / c2 * 1e6, Catch::Matchers::WithinRel(450.0, 0.01));
+    settings.reset();
+}
+
+// ABT #2601: a UI core's U piece (and its plate, which has the piece's footprint) is emitted with the rotation a
+// two-piece U set gives its bottom half, (0, pi, 0), so its return leg stands at +x where the lateral column and the
+// winding window are. It was (0, 0, 0), which draws the return leg at -x. E and PQ pieces are symmetric: EI and PQI
+// keep (0, 0, 0).
+TEST_CASE("Test_Ui_Piece_And_Plate_Turn_Their_Return_Leg_To_The_Lateral_Column", "[core][shape-families][ui]") {
+    settings.reset();
+    clear_databases();
+    auto rotationsOf = [](const std::string& shapeName) {
+        auto core = OpenMagneticsTesting::get_quick_core(shapeName, json::array(), 1, "3C97");
+        std::vector<std::pair<CoreGeometricalDescriptionElementType, std::vector<double>>> rotations;
+        auto elements = core.get_geometrical_description().value();
+        for (const auto& element : elements) {
+            rotations.push_back({element.get_type(), element.get_rotation().value()});
+        }
+        return rotations;
+    };
+
+    auto uSet = rotationsOf("U 25/16/12");
+    std::vector<double> uBottomHalf;
+    for (const auto& [type, rotation] : uSet) {
+        if (type == CoreGeometricalDescriptionElementType::HALF_SET && rotation[0] == 0) uBottomHalf = rotation;
+    }
+    REQUIRE(uBottomHalf.size() == 3);
+
+    size_t pieces = 0;
+    for (const auto& [type, rotation] : rotationsOf("UI 93/76/16")) {
+        if (type == CoreGeometricalDescriptionElementType::HALF_SET || type == CoreGeometricalDescriptionElementType::PLATE) {
+            ++pieces;
+            CHECK(rotation == uBottomHalf);
+            CHECK_THAT(rotation[1], Catch::Matchers::WithinAbs(std::numbers::pi, 1e-12));
+        }
+    }
+    CHECK(pieces == 2);
+
+    for (const std::string symmetric : {"EI 12.7/4.7/1.4/12.7/2.29/6.35/1.45", "PQI 16/7.8"}) {
+        INFO(symmetric);
+        for (const auto& [type, rotation] : rotationsOf(symmetric)) {
+            if (type == CoreGeometricalDescriptionElementType::HALF_SET || type == CoreGeometricalDescriptionElementType::PLATE) {
+                CHECK(rotation == std::vector<double>({0, 0, 0}));
+            }
+        }
+    }
+    settings.reset();
+}
+
+// A UI core is wound on a former around one leg, as a U two-piece set is (Alf, 2026-11-29). With bobbin "basic"
+// (the web's spelling) autocomplete gave every UI the bobbinless null former: wall and column 0, sections spread
+// across the 37 mm window, so the Secondary sat 24.5 mm out from the leg with nothing under it. The UI now gets the
+// fitted quick former and its sections stack on the leg; the named bobbinless WE flat-cable UI keeps none.
+TEST_CASE("Test_Ui_Basic_Bobbin_Is_A_Former_On_The_Leg", "[core][shape-families][ui][bobbin]") {
+    settings.reset();
+    clear_databases();
+    auto autocompleted = [](const std::string& shapeName, const std::string& bobbinName) {
+        json magneticJson = {
+            {"core", {{"functionalDescription", {{"type", "piece and plate"}, {"material", "3C91"}, {"shape", shapeName},
+                                                 {"gapping", json::array()}, {"numberStacks", 1}}}}},
+            {"coil", {{"bobbin", bobbinName},
+                      {"functionalDescription", json::array({
+                          {{"name", "Primary"}, {"numberTurns", 20}, {"numberParallels", 1}, {"isolationSide", "primary"},
+                           {"wire", "Round 0.355 - Grade 1"}},
+                          {{"name", "Secondary"}, {"numberTurns", 8}, {"numberParallels", 2}, {"isolationSide", "secondary"},
+                           {"wire", "Round 0.5 - Grade 1"}}})}}}};
+        return magnetic_autocomplete(OpenMagnetics::Magnetic(magneticJson));
+    };
+
+    for (const std::string bobbinName : {"basic", "Basic"}) {
+        INFO(bobbinName);
+        auto magnetic = autocompleted("UI 93/76/16", bobbinName);
+        auto bobbin = magnetic.get_mutable_coil().resolve_bobbin();
+        auto processed = bobbin.get_processed_description().value();
+        CHECK(processed.get_wall_thickness() > 0);
+        CHECK(processed.get_column_thickness() > 0);
+        CHECK(processed.get_winding_windows()[0].get_sections_alignment().value() == CoilAlignment::CENTERED);
+
+        // Every conduction section sits on the leg side of the window: none starts past the first section's outer edge
+        // plus the insulation between them.
+        auto sections = magnetic.get_mutable_coil().get_sections_description_conduction();
+        REQUIRE(sections.size() == 2);
+        const auto& window = processed.get_winding_windows()[0];
+        const double windowInnerEdge = window.get_coordinates().value()[0] - window.get_width().value() / 2;
+        double outerEdge = windowInnerEdge;
+        for (const auto& section : sections) {
+            outerEdge = std::max(outerEdge, section.get_coordinates()[0] + section.get_dimensions()[0] / 2);
+        }
+        CHECK(outerEdge - windowInnerEdge < window.get_width().value() / 2);
+    }
+
+    // The WE flat-cable UI is built without a former: the quick former "basic" asks for is the bobbinless one (its
+    // 0.5 mm window takes a flat cable, not these round wires, so it is checked on the former alone).
+    auto flatCableCore = OpenMagneticsTesting::get_quick_core("UI 56/5/12", json::array(), 1, "3C91");
+    auto flatProcessed = OpenMagnetics::Bobbin::create_quick_bobbin(flatCableCore, false).get_processed_description().value();
+    CHECK(flatProcessed.get_wall_thickness() == 0);
+    CHECK(flatProcessed.get_column_thickness() == 0);
+    settings.reset();
+}
+
+// A rectangular or planar winding is wound on the bare window, whichever spelling asks for the quick former
+// (Alf, 2026-11-30). The MAS example 03_buck_inductor_pq3230_n95 (PQ 32/30, bobbin "basic", 12 turns x 2 rectangular,
+// edgewise) had no former until "basic" started meaning "Basic", which gave it one: the coil moved out and its
+// edgewise lead bends were planned at zero inside radius.
+TEST_CASE("Test_Basic_Bobbin_Keeps_A_Flat_Winding_On_The_Bare_Window", "[core][shape-families][bobbin]") {
+    settings.reset();
+    clear_databases();
+    auto path = std::filesystem::path{std::source_location::current().file_name()}
+                    .parent_path().append("..").append("MAS").append("examples").append("03_buck_inductor_pq3230_n95.json");
+    REQUIRE(std::filesystem::exists(path));
+    json masJson = json::parse(std::ifstream(path));
+    REQUIRE(masJson["magnetic"]["coil"]["bobbin"] == "basic");
+    for (const std::string bobbinName : {"basic", "Basic"}) {
+        INFO(bobbinName);
+        json magneticJson = masJson["magnetic"];
+        magneticJson["coil"]["bobbin"] = bobbinName;
+        auto magnetic = magnetic_autocomplete(OpenMagnetics::Magnetic(magneticJson));
+        REQUIRE(magnetic.get_wire(0).get_type() == WireType::RECTANGULAR);
+        auto processed = magnetic.get_mutable_coil().resolve_bobbin().get_processed_description().value();
+        CHECK(processed.get_wall_thickness() == 0);
+        CHECK(processed.get_column_thickness() == 0);
     }
     settings.reset();
 }

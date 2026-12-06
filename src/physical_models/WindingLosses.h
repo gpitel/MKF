@@ -72,7 +72,9 @@ class WindingLosses
         // Field step, then the per-turn kernels at `temperature`.
         WindingLossesOutput calculate_losses(Magnetic magnetic, OperatingPoint operatingPoint, double temperature);
         // `temperature`: the conductors' temperature the parallel current split is solved at.
-        WindingLossesField calculate_magnetic_field(Magnetic magnetic, OperatingPoint operatingPoint, double temperature);
+        // inducedField: the points to compute the field at instead of the turns' own (a test reads the field step at chosen
+        // points this way; the loss step needs the default).
+        WindingLossesField calculate_magnetic_field(Magnetic magnetic, OperatingPoint operatingPoint, double temperature, const std::optional<Field>& inducedField = std::nullopt);
         // The per-turn kernels (ohmic, skin effect, proximity from the field step's H) at
         // `temperature`. `field` must come from calculate_magnetic_field of this magnetic; its H
         // and its parallel current split are used as they are, whatever temperature they were
@@ -82,6 +84,10 @@ class WindingLosses
         static double get_total_winding_losses(std::vector<WindingLossesPerElement> windingLossesPerElement);
         static double get_total_winding_losses(WindingLossesPerElement windingLossesThisElement);
         static double calculate_effective_resistance_of_winding(Magnetic magnetic, size_t windingIndex, double frequency, double temperature);
+        // The effective resistance of every winding at once: calculate_effective_resistance_of_winding drives all windings
+        // with the same unit currents whichever winding it reports, so one loss solve answers for each of them. Entry k is
+        // exactly calculate_effective_resistance_of_winding(magnetic, k, frequency, temperature).
+        static std::vector<double> calculate_effective_resistance_of_windings(Magnetic magnetic, double frequency, double temperature);
         ScalarMatrixAtFrequency calculate_resistance_matrix(Magnetic magnetic, double temperature, double frequency);
         static double calculate_losses_per_meter(Wire wire, SignalDescriptor current, double temperature);
         static double calculate_effective_resistance_per_meter(const Wire& wire, double effectiveFrequency, double temperature);

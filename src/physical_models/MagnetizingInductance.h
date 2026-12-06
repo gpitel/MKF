@@ -41,6 +41,30 @@ struct DcBiasPoint {
     bool noDcOperatingPoint = false;
 };
 
+// The target a turns solve meets, for calculate_number_turns_from_gapping_and_inductance's
+// TurnsTarget overload. Each names one bound of the magnetizing inductance requirement, which must be
+// present in it (the solve throws when it is not), and the turn count that meets it at every operating point:
+//  - AT_LEAST_MINIMUM: the SMALLEST count whose inductance is at or above the minimum;
+//  - NEAREST_NOMINAL: the count whose inductance is nearest the nominal (with several operating
+//    points, whose largest deviation over them is smallest);
+//  - AT_MOST_MAXIMUM: the LARGEST count whose inductance is at or below the maximum.
+// The DimensionalValues overload is the solve without it: the requirement resolved at the preferred
+// value (resolve_dimensional_values, which falls back to another bound), and a nominal-preferred
+// target answered with the nearest count even when that bound is the requirement's minimum.
+enum class TurnsTarget : int {
+    AT_LEAST_MINIMUM,
+    NEAREST_NOMINAL,
+    AT_MOST_MAXIMUM
+};
+
+// The turns calculate_number_turns_for_targets solves for every bound the requirement carries; a
+// bound the requirement does not carry is empty.
+struct TurnsForTargets {
+    std::optional<int> atLeastMinimum;
+    std::optional<int> nearestNominal;
+    std::optional<int> atMostMaximum;
+};
+
 class MagnetizingInductance {
   private:
     std::map<std::string, std::string> _models;
@@ -53,18 +77,44 @@ class MagnetizingInductance {
     // operating point alone cannot tell them apart; the topology decides which magnetizing
     // current drives the core.
     std::optional<Topology> _topology;
+    // The design's turns ratios (designRequirements.turnsRatios, resolved: magnetizing_model_turns_ratios). A coil
+    // with fewer windings than the circuit (the core adviser's one-winding stand-in) has no turns for the windings it
+    // lacks, and the balance test of the magnetizing current's DC (Inputs::is_ampere_turn_current_balanced, ABT #2560)
+    // reads them from here (Alf, 2026-11-25: "use the requirements' ratios"). A coil with every winding uses its own.
+    std::optional<std::vector<double>> _requiredTurnsRatios;
+    // Sets _requiredTurnsRatios from an Inputs for the life of a calculation that is given one, and restores the
+    // previous value after it, so the Inputs-taking methods below need no setter call from their caller.
+    struct RequiredTurnsRatiosScope {
+        MagnetizingInductance& model;
+        std::optional<std::vector<double>> previous;
+        RequiredTurnsRatiosScope(MagnetizingInductance& magnetizingInductance, const Inputs& inputs)
+            : model(magnetizingInductance), previous(magnetizingInductance._requiredTurnsRatios) {
+            model._requiredTurnsRatios = magnetizing_model_turns_ratios(inputs);
+        }
+        ~RequiredTurnsRatiosScope() { model._requiredTurnsRatios = std::move(previous); }
+        RequiredTurnsRatiosScope(const RequiredTurnsRatiosScope&) = delete;
+        RequiredTurnsRatiosScope& operator=(const RequiredTurnsRatiosScope&) = delete;
+    };
 
     // The turns solve of calculate_number_turns_from_gapping_and_inductance at ONE operating point of
     // inputs (its frequency, temperature and DC bias), verified there (finite, not saturated, meets the
     // target). The public solve combines it over every operating point.
+    // fewestTurnsAtMinimum (TurnsTarget::AT_LEAST_MINIMUM only): with a MINIMUM preferred value, step the
+    // count that clears the floor down to the fewest turns that still clear it.
     int calculate_number_turns_at_operating_point(Core core, Coil coil, Inputs* inputs, size_t operatingPointIndex,
-                                                  DimensionalValues preferredValue);
+                                                  DimensionalValues preferredValue, bool fewestTurnsAtMinimum);
+    // The solve of both public overloads: the DimensionalValues one passes fewestTurnsAtMinimum false.
+    int solve_number_turns_from_gapping_and_inductance(Core core, Coil coil, Inputs* inputs, DimensionalValues preferredValue,
+                                                       bool fewestTurnsAtMinimum);
 
   protected:
   public:
     // Callers that hold the design's Inputs set the topology before calculating, for every
     // design, so an object reused across designs never keeps a previous design's value.
     void set_topology(std::optional<Topology> topology) { _topology = topology; }
+    // Set beside the topology, for every design: the design requirements' turns ratios (magnetizing_model_turns_ratios),
+    // read only for a coil with fewer windings than the operating point (see _requiredTurnsRatios).
+    void set_required_turns_ratios(std::optional<std::vector<double>> turnsRatios) { _requiredTurnsRatios = std::move(turnsRatios); }
 
     MagnetizingInductance() {
         _models["gapReluctance"] = to_string(Defaults().reluctanceModelDefault);
@@ -121,13 +171,25 @@ class MagnetizingInductance {
     // as the single-point solve does) and, for MINIMUM, for meeting the floor at every point.
     int calculate_number_turns_from_gapping_and_inductance(Core core, Coil coil, Inputs* inputs, DimensionalValues preferredValue = DimensionalValues::NOMINAL);
 
+    // The same solve against the bound target names (see TurnsTarget): the requirement must carry that
+    // bound (InvalidInputException MISSING_DATA when it does not, INVALID_ARGUMENT when it is not
+    // positive), and the answer meets it at every operating point. Fails as the DimensionalValues solve
+    // does: SaturationException when the count saturates the core, CalculationException when no count
+    // meets the bound.
+    int calculate_number_turns_from_gapping_and_inductance(Core core, Coil coil, Inputs* inputs, TurnsTarget target);
+
+    // The TurnsTarget solve for each bound the requirement carries (minimum, nominal, maximum); a bound it
+    // does not carry is left empty. A bound that cannot be met throws, as its single solve does.
+    TurnsForTargets calculate_number_turns_for_targets(Core core, Coil coil, Inputs* inputs);
+
     // The saturation check calculate_number_turns_from_gapping_and_inductance refuses its answer on
     // (ABT #1855), for numberTurns of coil's first winding on core: every operating point of inputs,
     // each at its ambient temperature, margin 1, with the DC point of the converged magnetizing
     // model. Returns {saturates at any point, the check's message for the first point that does}. Throws when inputs has no operating point:
     // without one there is no flux to check. A caller that changes the gap after a refusal (the
     // core adviser's re-gap, ABT #1875) asks this whether the changed design still saturates.
-    std::pair<bool, std::string> check_sizing_saturation(Core core, Coil coil, int64_t numberTurns, Inputs* inputs);
+    std::pair<bool, std::string> check_sizing_saturation(Core core, Coil coil, int64_t numberTurns, Inputs* inputs,
+                                                         std::string* messageWithoutRemedy = nullptr);
 
     // Flux density a winding of numberTurns imposes when the magnetic has exactly
     // magnetizingInductance: flux from the operating point's magnetizing current through the

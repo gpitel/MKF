@@ -1,8 +1,10 @@
 #pragma once
 #include "constructive_models/Magnetic.h"
 #include "physical_models/InitialPermeability.h"
+#include "physical_models/CoreLosses.h"
 #include <MAS.hpp>
 #include <array>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -14,6 +16,23 @@ using namespace MAS;
 namespace OpenMagnetics {
 
 /**
+ * @brief The part of the core's magnetic path a cell of the flux density map belongs to (its region's role, which
+ * callers select cells by; the region's name is only a label).
+ *   WOUND_COLUMN  - the column the map drives the flux through (an E core's central column, a U core's main leg, a drum's
+ *                   post, a rod, a toroid's ring).
+ *   RETURN_COLUMN - the columns the flux returns through (lateral columns, return legs, a drum-and-plate's flanges, a
+ *                   drum's ring or shell).
+ *   YOKE          - the limbs that join them (yokes, plates, backs, lids, a drum's flanges).
+ *   CORNER        - a bend between two limbs (the Schwarz-Christoffel L channel).
+ */
+enum class CoreFluxDensityRegionRole {
+    WOUND_COLUMN,
+    RETURN_COLUMN,
+    YOKE,
+    CORNER
+};
+
+/**
  * @brief One cell of the core's flux density map: a small piece of the core's cross-section, in the
  * Painter's 2D frame (metres; x across the core, y along the main column for a two-piece set, the ring
  * plane for a toroid).
@@ -21,12 +40,16 @@ namespace OpenMagnetics {
 struct CoreFluxDensityCell {
     std::vector<std::array<double, 2>> polygon;
     std::string region;
+    CoreFluxDensityRegionRole role;
     // The core volume the cell stands for (m3): its area times the core's depth, times the copies of the drawn part
     // the whole core holds (an E core is drawn from the main column's axis out, half of it).
     double volume;
     // The cell's material, an index into the map's (and the waveform's) materials: 0 is the core's own; a drum's ring
     // or shell of another grade, or a moulded body's regions, have theirs.
     size_t materialIndex = 0;
+    // A moulded body's air region (a region with no material): it carries the flux at mu0 and dissipates nothing;
+    // materialIndex is not read for it.
+    bool air = false;
 };
 
 /**
@@ -63,6 +86,9 @@ struct CoreFluxDensityWaveform {
     // The operating point's frequency and core temperature the map was read at.
     double frequency;
     double temperature;
+    // The frequency the map read its materials' magnetisation curves at (InitialPermeability::get_magnetisation_curve;
+    // nullopt: the curves without a frequency).
+    std::optional<double> magnetisationCurveFrequency;
 };
 
 /**
@@ -113,9 +139,15 @@ struct CoreLossDensityMap {
  *    their area over their drawn width as depth, a bend between depths is mapped at the yoke's depth and stretched
  *    back, and the yoke's depth is the one whose linear map has MKF's effective le / Ae (an area-equivalent 2D map: the
  *    3D crowding where a round post meets a flat yoke is not resolved).
- *  - Moulded bodies, region by region in their own powders (no air region).
+ *  - Moulded bodies, region by region in their own powders; a region declared "air" (a coil on a plastic bobbin) carries
+ *    the flux at mu0 and dissipates nothing. Where the post (or the shell) is of another material than the plate it
+ *    meets, the corner ends at the plate's face: the corner is the plate's, and the post below it is straight in its
+ *    own material up to that face, every cell in one material (no refraction across the boundary is modelled).
  *  - The drum family (drum, rod, shielded and semi-shielded drum, drum with a plate) as MKF's drum model has it: a
- *    uniform post, radial flanges with B ~ 1/rho, the ring or shell axial in its own grade; no axial fall-off.
+ *    uniform post, radial flanges with B ~ 1/rho, the ring or shell axial in its own grade; no axial fall-off. The
+ *    corner where the post meets each flange is as deep as makes the map's reluctance MKF's drum constant (the ring
+ *    or shell left out: they keep their own straight geometry). A drum with a plate is one rectangular loop, its post
+ *    in the middle of the drum height, drawn in the frame its coil is drawn in.
  * Other cores throw.
  */
 class CoreMagneticFluxDensity {
@@ -142,6 +174,8 @@ class CoreMagneticFluxDensity {
         double fluxShare;
         // The region's material (an index into the map's materials) and so its magnetisation curve.
         size_t materialIndex = 0;
+        // Air (a moulded body's region with no material): mu0, materialIndex not read.
+        bool air = false;
     };
 
   private:
@@ -173,12 +207,21 @@ class CoreMagneticFluxDensity {
     void calibrate_closed_core(Core core);
     bool closed_core_columns_rectangular(Core core);
     void build_toroid(Core core);
-    void add_straight_region(const std::string& name, std::array<double, 2> origin, std::array<double, 2> alongFlux,
+    void add_straight_region(CoreFluxDensityRegionRole role, const std::string& name, std::array<double, 2> origin, std::array<double, 2> alongFlux,
                              double length, std::array<double, 2> acrossFlux, double width, double depth, double fluxShare);
     void add_bend_region(const std::string& name, std::array<double, 2> corner, bool mirrorX, bool mirrorY, double widthA,
                          double widthB, double cutA, double cutB, double depth, double fluxShare, double limbDepth);
 
     using Curve = InitialPermeability::MagnetisationCurve;
+    // Regions built while _currentAir is set are air, read on _airCurve (B = mu0 H).
+    bool _currentAir = false;
+    std::shared_ptr<const Curve> _airCurve;
+    const Curve& region_curve(const Region& region) const;
+    // The depth d at which the linear map's geometric factor sum(MMF mu / flux) over the regions `include` picks equals
+    // targetFactor: build(d) rebuilds the map, the bracket grows from startDepth by factors of 2 (up to 50 either way),
+    // then the secant on log(d) safeguarded by bisection. Throws when no depth in range reaches it. what: for messages.
+    void calibrate_depth(const std::function<void(double)>& build, double startDepth, double targetFactor,
+                         const std::function<bool(const Region&)>& include, const std::string& what);
     double field_strength(const Curve& curve, double fluxDensity) const;
     double flux_density(const Curve& curve, double fieldStrength) const;
     double incremental_permeability(const Curve& curve, double fieldStrength) const;
@@ -186,7 +229,12 @@ class CoreMagneticFluxDensity {
     double solve_slice(const Curve& curve, const Slice& slice, double sliceFlux, double depth, std::vector<double>& pathFluxDensities) const;
     // The drum family, as paint_drum_family_core draws it (an axisymmetric half section): drum, rod, shielded drum,
     // semi-shielded drum, drum with a plate.
-    void build_drum_family(Core core);
+    // cornerDepth: the depth of the post / flange corners (nullopt: pi times the post radius, the post's rim).
+    void build_drum_family(Core core, std::optional<double> cornerDepth = std::nullopt);
+    // A drum, shielded or semi-shielded drum: the post / flange corners' depth is the one whose linear map has the
+    // reluctance of MKF's drum (CorePiece shape constants, the drum's share for a ring or shell), the corner being where a
+    // 2D bend stands in for the axisymmetric one.
+    void calibrate_drum_family(Core core);
 
   public:
     /**
@@ -239,6 +287,22 @@ class CoreMagneticFluxDensity {
      */
     static CoreFluxDensityWaveform calculate_waveform(const CoreMagneticFluxDensity& map, const Core& core,
                                                       const Waveform& fluxDensityWaveform, double frequency);
+
+    /**
+     * @brief The flux density excitation of one cell: its signed B(t) over the waveform's period, at the waveform's
+     * frequency, as calculate_core_losses prices it.
+     */
+    static OperatingPointExcitation calculate_cell_excitation(const CoreFluxDensityWaveform& waveform, size_t cellIndex);
+
+    /**
+     * @brief The dynamic Roshen B-H loop of one cell (CoreLossesRoshenModel::get_dynamic_bh_loop, the loop MKF prices
+     * for the core) from the cell's own B(t) (calculate_cell_excitation). A biased cell's loop is centred at its own
+     * B_dc, the centre (max + min) / 2 of its B(t), and at the H_dc the map itself reads there: the field strength on
+     * the cell material's magnetisation curve at B_dc (the curve the map solved the cell on; for the core's B = flux / Ae
+     * the same curve gives the load line's H_dc). Throws for an air cell (no material, no loop) and for a cell of another
+     * material than the core's own (the loop's eddy-current and Roshen terms are the core's).
+     */
+    static RoshenDynamicBhLoop calculate_cell_bh_loop(const Core& core, const CoreFluxDensityWaveform& waveform, size_t cellIndex);
 };
 
 } // namespace OpenMagnetics

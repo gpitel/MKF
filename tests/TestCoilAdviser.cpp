@@ -71,7 +71,7 @@ TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Same_Isolation_Sides_Basic_N
     REQUIRE(!withstandVoltageForWires[1][0].get_minimum_grade());
 }
 
-TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Functional_No_FIW", "[adviser][coil-adviser][insulation][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Functional_No_FIW", "[adviser][coil-adviser][insulation]") {
     auto standards = std::vector<InsulationStandards>{InsulationStandards::IEC_606641};
     altitude.set_maximum(2000);
     mainSupplyVoltage.set_nominal(400);
@@ -97,7 +97,7 @@ TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Fu
     REQUIRE(withstandVoltageForWires[0][1].get_minimum_grade());
 }
 
-TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Basic_No_FIW", "[adviser][coil-adviser][insulation][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Basic_No_FIW", "[adviser][coil-adviser][insulation]") {
     auto standards = std::vector<InsulationStandards>{InsulationStandards::IEC_606641};
     altitude.set_maximum(2000);
     mainSupplyVoltage.set_nominal(400);
@@ -141,7 +141,7 @@ TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Ba
     REQUIRE(withstandVoltageForWires[2][1].get_minimum_grade());
 }
 
-TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Supplementary_No_FIW", "[adviser][coil-adviser][insulation][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Supplementary_No_FIW", "[adviser][coil-adviser][insulation]") {
     auto standards = std::vector<InsulationStandards>{InsulationStandards::IEC_606641};
     altitude.set_maximum(2000);
     mainSupplyVoltage.set_nominal(400);
@@ -229,7 +229,7 @@ TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Re
     REQUIRE(withstandVoltageForWires[2][1].get_minimum_grade());
 }
 
-TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Same_Isolation_Sides_Basic_FIW", "[adviser][coil-adviser][insulation][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Same_Isolation_Sides_Basic_FIW", "[adviser][coil-adviser][insulation]") {
 
     auto standards = std::vector<InsulationStandards>{InsulationStandards::IEC_623681};
     altitude.set_maximum(2000);
@@ -260,7 +260,7 @@ TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Same_Isolation_Sides_Basic_F
     REQUIRE(withstandVoltageForWires[1][0].get_minimum_grade().value() == 3);
 }
 
-TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Functional_FIW", "[adviser][coil-adviser][insulation][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Functional_FIW", "[adviser][coil-adviser][insulation]") {
     auto standards = std::vector<InsulationStandards>{InsulationStandards::IEC_623681};
     altitude.set_maximum(2000);
     mainSupplyVoltage.set_nominal(400);
@@ -286,7 +286,7 @@ TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Fu
     REQUIRE(withstandVoltageForWires[0][1].get_minimum_grade());
 }
 
-TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Basic_FIW", "[adviser][coil-adviser][insulation][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Basic_FIW", "[adviser][coil-adviser][insulation]") {
     auto standards = std::vector<InsulationStandards>{InsulationStandards::IEC_623681};
     altitude.set_maximum(2000);
     mainSupplyVoltage.set_nominal(400);
@@ -332,7 +332,7 @@ TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Ba
     REQUIRE(withstandVoltageForWires[2][1].get_minimum_grade());
 }
 
-TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Supplementary_FIW", "[adviser][coil-adviser][insulation][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Supplementary_FIW", "[adviser][coil-adviser][insulation]") {
     auto standards = std::vector<InsulationStandards>{InsulationStandards::IEC_623681};
     altitude.set_maximum(2000);
     mainSupplyVoltage.set_nominal(400);
@@ -378,7 +378,7 @@ TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Su
     REQUIRE(withstandVoltageForWires[2][1].get_minimum_grade());
 }
 
-TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Reinforced_FIW", "[adviser][coil-adviser][insulation][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Reinforced_FIW", "[adviser][coil-adviser][insulation]") {
     auto standards = std::vector<InsulationStandards>{InsulationStandards::IEC_623681};
     altitude.set_maximum(2000);
     mainSupplyVoltage.set_nominal(400);
@@ -424,7 +424,7 @@ TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Re
     REQUIRE(withstandVoltageForWires[2][1].get_minimum_grade());
 }
 
-TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Double_FIW", "[adviser][coil-adviser][insulation][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Double_FIW", "[adviser][coil-adviser][insulation]") {
     auto standards = std::vector<InsulationStandards>{InsulationStandards::IEC_623681};
     altitude.set_maximum(2000);
     mainSupplyVoltage.set_nominal(400);
@@ -501,7 +501,7 @@ TEST_CASE("Test_CoilAdviser_Wires_Withstand_Voltage_Different_Isolation_Sides_Do
     REQUIRE(withstandVoltageForWires[5][1].get_minimum_grade());
 }
 
-TEST_CASE("Test_CoilAdviser_Insulation_No_Margin", "[adviser][coil-adviser][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Insulation_No_Margin", "[adviser][coil-adviser]") {
     settings.reset();
     auto gapping = OpenMagneticsTesting::get_ground_gap(0.003);
     std::vector<double> turnsRatios;
@@ -649,7 +649,7 @@ TEST_CASE("Test_CoilAdviser_Insulation_No_Margin", "[adviser][coil-adviser][smok
     settings.reset();
 }
 
-TEST_CASE("Test_CoilAdviser_Insulation_Margin", "[adviser][coil-adviser][margin][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Insulation_Margin", "[adviser][coil-adviser][margin]") {
     // OpenMagnetics::set_log_verbosity(2);
     // ABT #721: this test pins the historical 50/50 tape split (margin == creepage/2 per
     // section); margin equalization (default-on) re-splits it by section space — disable
@@ -900,28 +900,41 @@ TEST_CASE("Test_CoilAdviser_Planar", "[adviser][coil-adviser][planar]") {
 
     CoilAdviser coilAdviser;
     auto masMagneticsWithCoil = coilAdviser.get_advised_coil(masMagnetic, 100);
-    // Rewritten (ABT #1394, approved by Alf 2026-11-01). The fixture is unchanged: every coil the adviser winds is above the
-    // temperature limit, so it returns none and says why.
-    REQUIRE(masMagneticsWithCoil.empty());
-    auto noResultsReason = coilAdviser.get_last_no_results_reason();
-    REQUIRE(noResultsReason.has_value());
-    CHECK_THAT(*noResultsReason, Catch::Matchers::ContainsSubstring("rejected by the temperature limit"));
-    // Re-pinned 2026-11-04 (ABT #2226, approved by Alf): the example is the first rejected coil in loss order now (the
-    // adviser orders its coils by losses, the score only breaking ties); it was "hot spot reaches 272 C with 23.4 W of losses".
-    // Re-pinned 2026-11-06 (approved by Alf): the screened width-cell model books the flat turns' losses, which moves the
-    // loss order; it was "hot spot reaches 136 C with 9.17 W of losses". Re-pinned again the same day (approved by Alf) from
-    // 9.29 W to 9.28 W, same candidate: the cell solve's tolerance 1e-10 -> 1e-4 and cell growth x1.4 -> x2 (speed, 0.1 %).
-    // Re-pinned 2026-11-12 (approved by Alf): the planar redo sizes the tracks from the winding's layers, offers every
-    // etchable width and winds each, so the first rejected coil is another; it was "hot spot reaches 156 C with 9.28 W".
-    // Re-pinned 2026-11-20 (approved by Alf): the width cells resolve half a skin depth at the conductor ends and book only
-    // the face-wrapping part of a cell's current as face-crowded (ABT #2384), about 1 % less loss on the same candidate;
-    // it was "hot spot reaches 231 C with 17.4 W of losses".
-    // Re-pinned 2026-11-22 (approved by Alf): every flat turn is resolved into width cells (FlatTurnCells::
-    // minimumAspectRatio 4 -> 1), so the 0.38 x 0.14 mm primary trace is too; the first rejected coil is now the 112-turn
-    // stack-up 0-0-1-1-1-1-0-0-1-1-1-1, about 3 % more loss; it was "hot spot reaches 230 C with 17.2 W of losses".
-    // Open: 2-D OMFEM reads this coil's R_ac/R_dc far lower (primary 1.05 vs MKF 1.65, secondary 1.69 vs 21.3, hot spot
-    // 53 C), possibly without the flyback's secondary current imposed (ABT #2472).
-    CHECK_THAT(*noResultsReason, Catch::Matchers::ContainsSubstring("hot spot reaches 234 C with 17.7 W of losses"));
+    // Rewritten again 2026-11-26 (ABT #2528, approved by Alf; the fixture is unchanged). With end pieces resolving each
+    // conductor end the printed traces lose less, and one coil now passes the temperature limit: the 112-turn stack-up
+    // 0-0-0-0-0-0-0-0-1-1-1-1-1-1-1-1 (7.08 W winding, 0.038 W core). Until then every coil was above the limit and the
+    // test checked the reason ("hot spot reaches 234 C with 17.7 W of losses" for the first rejected coil, ABT #1394).
+    // History of that reason:
+    //   Re-pinned 2026-11-04 (ABT #2226, approved by Alf): the example is the first rejected coil in loss order now (the
+    //   adviser orders its coils by losses, the score only breaking ties); it was "hot spot reaches 272 C with 23.4 W of losses".
+    //   Re-pinned 2026-11-06 (approved by Alf): the screened width-cell model books the flat turns' losses, which moves the
+    //   loss order; it was "hot spot reaches 136 C with 9.17 W of losses". Re-pinned again the same day (approved by Alf) from
+    //   9.29 W to 9.28 W, same candidate: the cell solve's tolerance 1e-10 -> 1e-4 and cell growth x1.4 -> x2 (speed, 0.1 %).
+    //   Re-pinned 2026-11-12 (approved by Alf): the planar redo sizes the tracks from the winding's layers, offers every
+    //   etchable width and winds each, so the first rejected coil is another; it was "hot spot reaches 156 C with 9.28 W".
+    //   Re-pinned 2026-11-20 (approved by Alf): the width cells resolve half a skin depth at the conductor ends and book only
+    //   the face-wrapping part of a cell's current as face-crowded (ABT #2384), about 1 % less loss on the same candidate;
+    //   it was "hot spot reaches 231 C with 17.4 W of losses".
+    //   Re-pinned 2026-11-22 (approved by Alf): every flat turn is resolved into width cells (FlatTurnCells::
+    //   minimumAspectRatio 4 -> 1), so the 0.38 x 0.14 mm primary trace is too; the first rejected coil is now the 112-turn
+    //   stack-up 0-0-1-1-1-1-0-0-1-1-1-1, about 3 % more loss; it was "hot spot reaches 230 C with 17.2 W of losses".
+    //   Open: 2-D OMFEM reads this coil's R_ac/R_dc far lower (primary 1.05 vs MKF 1.65, secondary 1.69 vs 21.3, hot spot
+    //   53 C), possibly without the flyback's secondary current imposed (ABT #2472).
+    REQUIRE(masMagneticsWithCoil.size() == 1);
+    auto& advised = masMagneticsWithCoil.front();
+    CHECK_THAT(advised.get_magnetic().get_reference(), Catch::Matchers::ContainsSubstring("Stack-up: 0-0-0-0-0-0-0-0-1-1-1-1-1-1-1-1"));
+    // Judged by the adviser's own gate: its losses, then its hot spot against the design's temperature limit.
+    MagneticFilterLosses lossesFilter;
+    std::vector<OpenMagnetics::Outputs> lossesOutputs;
+    auto wound = advised.get_magnetic();
+    auto woundInputs = advised.get_inputs();
+    lossesFilter.evaluate_magnetic(&wound, &woundInputs, &lossesOutputs);
+    const double maximumTemperature = resolve_maximum_design_temperature(woundInputs);
+    MagneticFilterTemperature temperatureFilter(woundInputs, maximumTemperature);
+    auto [withinLimit, hotSpot] = temperatureFilter.evaluate_solved_outputs(lossesOutputs);
+    CAPTURE(hotSpot, maximumTemperature);
+    CHECK(withinLimit);
+    CHECK_THAT(hotSpot, Catch::Matchers::WithinAbs(125.8, 1.0));
     settings.reset();
 }
 
@@ -1382,7 +1395,7 @@ TEST_CASE("Test_CoilAdviser_Random_3", "[adviser][coil-adviser][bug]") {
     CHECK(reason.find("B_sat") != std::string::npos);
 }
 
-TEST_CASE("Test_CoilAdviser_Random_4", "[adviser][coil-adviser][bug]") {
+TEST_CASE("Test_CoilAdviser_Random_4", "[adviser][coil-adviser][bug]" "[smoke-test]") {
     settings.set_coil_wind_even_if_not_fit(false);
 
     std::vector<double> turnsRatios;
@@ -1859,8 +1872,10 @@ TEST_CASE("Test_CoilAdviser_Random_9", "[adviser][coil-adviser][bug]") {
     REQUIRE(masMagneticsWithCoil.empty());
     auto noResultsReason = coilAdviser.get_last_no_results_reason();
     REQUIRE(noResultsReason.has_value());
-    CHECK_THAT(*noResultsReason, Catch::Matchers::ContainsSubstring("rejected by the temperature limit"));
-    CHECK_THAT(*noResultsReason, Catch::Matchers::ContainsSubstring("hot spot reaches"));
+    // Since ABT #2885 (MKF bec23a44/6c40ac26, B_sat falls to zero at Curie) these coils' cores saturate on the way up,
+    // at 220 C where 3C91 has 0.058 T left, before the temperature limit is judged: the same answer (no coil), now
+    // with that reason. Updated with Alf's yes, 2026-12-05.
+    CHECK_THAT(*noResultsReason, Catch::Matchers::ContainsSubstring("saturates at the temperature its losses heat it to"));
 }
 
 TEST_CASE("Test_CoilAdviser_Random_10", "[adviser][coil-adviser][bug]") {
@@ -2301,7 +2316,7 @@ TEST_CASE("Test_CoilAdviser_Random_17", "[adviser][coil-adviser][bug]") {
     CHECK_THAT(*noResultsReason, Catch::Matchers::ContainsSubstring("its losses cannot be evaluated"));
 }
 
-TEST_CASE("Test_SectionsAdviser_Web_0", "[adviser][coil-adviser][bug][smoke-test]") {
+TEST_CASE("Test_SectionsAdviser_Web_0", "[adviser][coil-adviser][bug]") {
     std::string patternString = "[0]";
     json patternJson = json::parse(patternString);
     std::vector<size_t> pattern; 
@@ -2316,7 +2331,7 @@ TEST_CASE("Test_SectionsAdviser_Web_0", "[adviser][coil-adviser][bug][smoke-test
     REQUIRE(sections.size() > 0);
 }
 
-TEST_CASE("Test_SectionsAdviser_Web_1", "[adviser][coil-adviser][bug][smoke-test]") {
+TEST_CASE("Test_SectionsAdviser_Web_1", "[adviser][coil-adviser][bug]") {
     std::string patternString = "[0, 1]";
     json patternJson = json::parse(patternString);
     std::vector<size_t> pattern; 
@@ -2364,7 +2379,7 @@ TEST_CASE("Test_SectionsAdviser_Web_2", "[adviser][coil-adviser][bug][smoke-test
     REQUIRE(sections.size() > 0);
 }
 
-TEST_CASE("Test_CoilAdviser_Web_3", "[adviser][coil-adviser][bug][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Web_3", "[adviser][coil-adviser][bug]") {
     auto json_path_2049 = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "test_coiladviser_web_3_2049_migrated_voltage.json");
     std::ifstream json_file_2049(json_path_2049);
     OpenMagnetics::Mas mas(json::parse(json_file_2049));
@@ -2391,7 +2406,7 @@ TEST_CASE("Test_CoilAdviser_Web_3", "[adviser][coil-adviser][bug][smoke-test]") 
 
 }
 
-TEST_CASE("Test_CoilAdviser_Web_4", "[adviser][coil-adviser][bug][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Web_4", "[adviser][coil-adviser][bug]") {
     auto json_path_2064 = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "test_coiladviser_web_4_2064_migrated_voltage.json");
     std::ifstream json_file_2064(json_path_2064);
     OpenMagnetics::Mas mas(json::parse(json_file_2064));
@@ -2415,11 +2430,13 @@ TEST_CASE("Test_CoilAdviser_Web_4", "[adviser][coil-adviser][bug][smoke-test]") 
     auto noResultsReason = coilAdviser.get_last_no_results_reason();
     REQUIRE(noResultsReason.has_value());
     CHECK_THAT(*noResultsReason, Catch::Matchers::ContainsSubstring("rejected by the temperature limit"));
-    CHECK_THAT(*noResultsReason, Catch::Matchers::ContainsSubstring("hot spot reaches"));
-    CHECK_THAT(*noResultsReason, Catch::Matchers::ContainsSubstring("held at its material's data limit"));
+    // Since ABT #2885 (MKF bec23a44/6c40ac26, B_sat falls to zero at Curie) the core saturates on the climb, at 214 C
+    // where 98 has 0.041 T left, before it is held at the Curie point: the same answer (no coil), now with that reason.
+    // Updated with Alf's yes, 2026-12-05.
+    CHECK_THAT(*noResultsReason, Catch::Matchers::ContainsSubstring("saturates at the temperature its losses heat it to"));
 }
 
-TEST_CASE("Test_CoilAdviser_Web_5", "[adviser][coil-adviser][bug][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Web_5", "[adviser][coil-adviser][bug]") {
     settings.reset();
     auto json_path_2093 = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "test_coiladviser_web_5_2093_migrated_voltage.json");
     std::ifstream json_file_2093(json_path_2093);
@@ -2492,7 +2509,7 @@ TEST_CASE("Test_CoilAdviser_Web_0", "[adviser][coil-adviser][bug]") {
     OpenMagnetics::Settings::GetInstance().reset();
 }
 
-TEST_CASE("Test_CoilAdviser_Web_2_Bug_NoCoilFound", "[adviser][coil-adviser][bug][smoke-test]") {
+TEST_CASE("Test_CoilAdviser_Web_2_Bug_NoCoilFound", "[adviser][coil-adviser][bug]") {
     // This test documents the "No coil found" issue with planar coils that have 
     // many layers relative to the number of turns.
     // 
@@ -2661,7 +2678,7 @@ TEST_CASE("Test_CoilAdviser_Web_3_Planar_17_Turns", "[adviser][coil-adviser][bug
     settings.reset();
 }
 
-TEST_CASE("Test_CoilAdviser_Web_1", "[adviser][coil-adviser][bug]") {
+TEST_CASE("Test_CoilAdviser_Web_1", "[adviser][coil-adviser][bug]" "[smoke-test]") {
     std::string masString = R"({"inputs":{"designRequirements":{"magnetizingInductance":{"nominal":0.0001},"name":"My Design Requirements","turnsRatios":[],"wiringTechnology":"printed"},"operatingPoints":[{"name":"Op. Point No. 1","conditions":{"ambientTemperature":25},"excitationsPerWinding":[{"name":"Primary winding excitation","frequency":100000,"current":{"waveform":{"data":[-5,5,-5],"time":[0,0.000005,0.00001]},"processed":{"dutyCycle":0.5,"peakToPeak":10,"offset":0,"label":"triangular","acEffectiveFrequency":104779.34631710833,"effectiveFrequency":104779.34631710833,"peak":5,"rms":2.8874560332150576,"thd":0.11128977722602303},"harmonics":{"amplitudes":[1.1608769501236793e-14,4.05366124583194,0.4511310569983995],"frequencies":[0,100000,300000]}},"voltage":{"waveform":{"data":[-20.5,70.5,70.5,-20.5,-20.5],"time":[0,0,0.000005,0.000005,0.00001]},"processed":{"dutyCycle":0.5,"peakToPeak":100,"offset":0,"label":"rectangular","acEffectiveFrequency":204322.00980871,"effectiveFrequency":190636.16661873792,"peak":70.5,"rms":51.572309672924284,"thd":0.42700794276535653},"harmonics":{"amplitudes":[24.2890625,57.92076613061847,19.27588907896988,11.528257939603122,8.194467538528329,6.331896912839248],"frequencies":[0,100000,300000,500000,700000,900000]}}}]}]},"magnetic":{"coil":{"bobbin":{"distributorsInfo":null,"functionalDescription":null,"manufacturerInfo":null,"name":null,"processedDescription":{"columnDepth":0.006395,"columnShape":"oblong","columnThickness":0,"columnWidth":0.00278,"coordinates":[0,0,0],"pins":null,"wallThickness":0,"windingWindows":[{"angle":null,"area":0.00002554,"coordinates":[0.0059725,0,0],"height":0.004,"radialHeight":null,"sectionsAlignment":"centered","sectionsOrientation":"overlapping","shape":"rectangular","width":0.006385}]}},"functionalDescription":[{"isolationSide":"primary","name":"Primary","numberParallels":1,"numberTurns":8,"wire":"Dummy"}],"layersDescription":null,"sectionsDescription":null,"turnsDescription":null},"core":{"distributorsInfo":null,"functionalDescription":{"coating":null,"gapping":[{"area":0.0000644778,"coordinates":[0,0.00002,0],"distanceClosestNormalSurface":0.00196,"distanceClosestParallelSurface":0.006385,"length":0.00004,"sectionDimensions":[0.00556,0.01279],"shape":"oblong","type":"subtractive"},{"area":0.000032296,"coordinates":[0.0100825,0,0],"distanceClosestNormalSurface":0.0019975,"distanceClosestParallelSurface":0.006385,"length":0.000005,"sectionDimensions":[0.001835,0.0176],"shape":"rectangular","type":"residual"},{"area":0.000032296,"coordinates":[-0.0100825,0,0],"distanceClosestNormalSurface":0.0019975,"distanceClosestParallelSurface":0.006385,"length":0.000005,"sectionDimensions":[0.001835,0.0176],"shape":"rectangular","type":"residual"}],"material":{"alternatives":["N96","98","P52","P41","N87","N41","97","DMR44","N27","TP4A"],"application":null,"bhCycle":null,"coerciveForce":[{"magneticField":12,"magneticFluxDensity":0,"temperature":100},{"magneticField":15,"magneticFluxDensity":0,"temperature":25}],"commercialName":null,"curieTemperature":220,"density":4800,"family":"MnZn","heatCapacity":null,"heatConductivity":null,"manufacturerInfo":{"cost":null,"datasheetUrl":"https://fair-rite.com/95-material-data-sheet/","description":null,"family":null,"name":"Fair-Rite","orderCode":null,"reference":null,"status":null},"massLosses":null,"material":"ferrite","materialComposition":"MnZn","name":"95","permeability":{"amplitude":null,"complex":{"imaginary":[{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":4.750611522},{"frequency":50000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":3.032995553},{"frequency":100000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":2.4770403610000002},{"frequency":300000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":2.951209227},{"frequency":500000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":3.548133892},{"frequency":1000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":4.8},{"frequency":1320000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":6.165950019},{"frequency":1750000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":8.28},{"frequency":1870000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":9.16},{"frequency":2020000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":9.87},{"frequency":2160000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":10.99},{"frequency":2310000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":12.49},{"frequency":2480000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":14.1},{"frequency":2670000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":17.36},{"frequency":2860000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":20.6},{"frequency":3050000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":24.11},{"frequency":3270000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":29.57},{"frequency":3530000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":37.73},{"frequency":3780000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":46.02},{"frequency":4040000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":56.27},{"frequency":4330000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":67.72},{"frequency":4660000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":81.82},{"frequency":5000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":95.45},{"frequency":5340000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":108.44},{"frequency":5720000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":121.97},{"frequency":6170000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":135.51},{"frequency":6610000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":146.68},{"frequency":7050000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":155.83},{"frequency":7560000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":163.81},{"frequency":8170000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":171.04},{"frequency":8780000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":176.28},{"frequency":9390000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":180.06},{"frequency":10000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":182.25},{"frequency":10700000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":184.16},{"frequency":11600000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":185.56},{"frequency":12400000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":186.13},{"frequency":13200000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":186.19},{"frequency":14200000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":185.92},{"frequency":15300000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":185.27},{"frequency":16400000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":184.15},{"frequency":17500000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":183.03},{"frequency":18700000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":181.05},{"frequency":20200000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":178.66},{"frequency":21600000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":176.2},{"frequency":23100000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":173.53},{"frequency":24800000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":170.35},{"frequency":26700000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":166.74},{"frequency":28600000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":163.09},{"frequency":30500000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":159.4},{"frequency":32700000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":155.27},{"frequency":35300000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":150.68},{"frequency":37800000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":146.25},{"frequency":40400000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":141.8},{"frequency":43300000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":136.99},{"frequency":46600000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":131.94},{"frequency":50000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":127.11},{"frequency":53400000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":122.59},{"frequency":57200000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":117.88},{"frequency":61700000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":112.73},{"frequency":66100000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":108.09},{"frequency":70500000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":103.74},{"frequency":75600000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":99.15},{"frequency":81700000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":94.21},{"frequency":87800000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":89.69},{"frequency":93900000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":85.61},{"frequency":100000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":81.8},{"frequency":107000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":77.72},{"frequency":116000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":73.46},{"frequency":124000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":69.61},{"frequency":132000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":66.18},{"frequency":142000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":62.56},{"frequency":153000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":58.87},{"frequency":164000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":55.57},{"frequency":175000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":52.53},{"frequency":187000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":49.44},{"frequency":202000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":46.33},{"frequency":216000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":43.53},{"frequency":231000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":41.08},{"frequency":248000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":38.52},{"frequency":267000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":35.99},{"frequency":286000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":33.66},{"frequency":305000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":31.7},{"frequency":327000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":29.66},{"frequency":353000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":27.63},{"frequency":378000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":25.87},{"frequency":404000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":24.3},{"frequency":433000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":22.74},{"frequency":466000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":21.23},{"frequency":500000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":19.83},{"frequency":534000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":18.66},{"frequency":572000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":17.47},{"frequency":617000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":16.28},{"frequency":661000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":15.3},{"frequency":705000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":14.43},{"frequency":756000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":13.56},{"frequency":817000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":12.7},{"frequency":878000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":11.97},{"frequency":939000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":11.34},{"frequency":1000000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":10.82}],"real":[{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":373.3747168},{"frequency":50000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":366.7925898},{"frequency":100000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":366.8328187},{"frequency":300000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":363.7830818},{"frequency":500000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":365.0058821},{"frequency":1000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":368.67},{"frequency":1320000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":370.49},{"frequency":1750000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":373.15},{"frequency":1870000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":374.79},{"frequency":2020000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":376.55},{"frequency":2160000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":378.77},{"frequency":2310000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":380.65},{"frequency":2480000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":383.55},{"frequency":2670000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":387.28},{"frequency":2860000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":390.99},{"frequency":3050000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":395.18},{"frequency":3270000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":399.67},{"frequency":3530000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":404.46},{"frequency":3780000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":407.95},{"frequency":4040000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":410.66},{"frequency":4330000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":411.77},{"frequency":4660000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":411.23},{"frequency":5000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":408.32},{"frequency":5340000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":404.08},{"frequency":5720000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":396.25},{"frequency":6170000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":386.38},{"frequency":6610000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":375.44},{"frequency":7050000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":363.91},{"frequency":7560000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":350.67},{"frequency":8170000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":335.64},{"frequency":8780000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":321.21},{"frequency":9390000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":308.44},{"frequency":10000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":296.43},{"frequency":10700000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":283.28},{"frequency":11600000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":269.84},{"frequency":12400000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":257.5},{"frequency":13200000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":246.33},{"frequency":14200000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":234.75},{"frequency":15300000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":222.23},{"frequency":16400000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":210.84},{"frequency":17500000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":200.49},{"frequency":18700000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":189.59},{"frequency":20200000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":178.28},{"frequency":21600000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":167.99},{"frequency":23100000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":158.5},{"frequency":24800000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":148.84},{"frequency":26700000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":138.65},{"frequency":28600000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":129.28},{"frequency":30500000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":121.28},{"frequency":32700000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":112.73},{"frequency":35300000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":104.04},{"frequency":37800000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":96.17},{"frequency":40400000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":89.36},{"frequency":43300000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":82.47},{"frequency":46600000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":75.4},{"frequency":50000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":69.31},{"frequency":53400000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":63.93},{"frequency":57200000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":58.55},{"frequency":61700000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":53.07},{"frequency":66100000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":48.23},{"frequency":70500000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":44.08},{"frequency":75600000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":39.9},{"frequency":81700000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":35.54},{"frequency":87800000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":31.82},{"frequency":93900000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":28.54},{"frequency":100000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":25.77},{"frequency":107000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":22.84},{"frequency":116000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":19.96},{"frequency":124000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":17.54},{"frequency":132000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":15.45},{"frequency":142000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":13.31},{"frequency":153000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":11.38},{"frequency":164000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":9.67},{"frequency":175000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":8.21},{"frequency":187000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":6.82},{"frequency":202000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":5.46},{"frequency":216000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":4.37},{"frequency":231000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":3.5},{"frequency":248000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":2.5700000000000003},{"frequency":267000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":1.74},{"frequency":286000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":1.09},{"frequency":305000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":0.52},{"frequency":327000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-0.02},{"frequency":353000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-0.49},{"frequency":378000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-0.89},{"frequency":404000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-1.2},{"frequency":433000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-1.51},{"frequency":466000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-1.82},{"frequency":500000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-2.01},{"frequency":534000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-2.13},{"frequency":572000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-2.31},{"frequency":617000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-2.42},{"frequency":661000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-2.51},{"frequency":705000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-2.61},{"frequency":756000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-2.66},{"frequency":817000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-2.719999999999999},{"frequency":878000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-2.75},{"frequency":939000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-2.77},{"frequency":1000000000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":null,"tolerance":null,"value":-2.7800000000000002}]},"initial":[{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":-40,"tolerance":null,"value":2052.21},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":-20,"tolerance":null,"value":2284.74},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":0,"tolerance":null,"value":2558.98},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":10,"tolerance":null,"value":2718.75},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":20,"tolerance":null,"value":2879.18},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":25,"tolerance":null,"value":2980},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":30,"tolerance":null,"value":3061.79},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":35,"tolerance":null,"value":3149.67},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":40,"tolerance":null,"value":3249.6},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":45,"tolerance":null,"value":3332.87},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":50,"tolerance":null,"value":3426.62},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":55,"tolerance":null,"value":3501.34},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":60,"tolerance":null,"value":3569.75},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":70,"tolerance":null,"value":3682.77},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":80,"tolerance":null,"value":3741.24},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":90,"tolerance":null,"value":3764.52},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":100,"tolerance":null,"value":3761.35},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":110,"tolerance":null,"value":3755.41},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":120,"tolerance":null,"value":3744.45},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":130,"tolerance":null,"value":3749.18},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":135,"tolerance":null,"value":3761},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":140,"tolerance":null,"value":3759.68},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":145,"tolerance":null,"value":3775.81},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":150,"tolerance":null,"value":3787.08},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":155,"tolerance":null,"value":3821.4},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":160,"tolerance":null,"value":3852.38},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":170,"tolerance":null,"value":3934.55},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":180,"tolerance":null,"value":4023.88},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":195,"tolerance":null,"value":4217.1},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":205,"tolerance":null,"value":4239.18},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":210,"tolerance":null,"value":4307.96},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":215,"tolerance":null,"value":4333.76},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":220,"tolerance":null,"value":4368.94},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":225,"tolerance":null,"value":4298.84},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":230,"tolerance":null,"value":3835.68},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":235,"tolerance":null,"value":3133.97},{"frequency":10000,"magneticFieldDcBias":null,"magneticFluxDensityPeak":null,"modifiers":null,"temperature":240,"tolerance":null,"value":99.87}]},"remanence":[{"magneticField":0,"magneticFluxDensity":0.8,"temperature":100},{"magneticField":0,"magneticFluxDensity":0.10200000000000001,"temperature":25}],"resistivity":[{"temperature":25,"value":2}],"saturation":[{"magneticField":395,"magneticFluxDensity":0.39,"temperature":100},{"magneticField":397,"magneticFluxDensity":0.5,"temperature":25}],"type":"commercial","volumetricLosses":{"default":[{"a":null,"b":null,"c":null,"coefficients":null,"d":null,"factors":null,"method":"roshen","ranges":null,"referenceVolumetricLosses":null},{"a":null,"b":null,"c":null,"coefficients":null,"d":null,"factors":null,"method":"steinmetz","ranges":[{"alpha":1.420379344,"beta":2.340251775,"ct0":0.4461585977,"ct1":0.002619526648,"ct2":0.000025682439500000005,"k":3.441781421,"maximumFrequency":150000,"minimumFrequency":100000},{"alpha":1.4337289210000002,"beta":2.494912103,"ct0":0.23402548820000002,"ct1":0.002400283835,"ct2":0.000019202245150000004,"k":6.941832847,"maximumFrequency":350000,"minimumFrequency":150000},{"alpha":1.381367339,"beta":2.2978092500000002,"ct0":0.36271322440000003,"ct1":0.002571099674999,"ct2":0.000026965193,"k":6.845033538,"maximumFrequency":500000,"minimumFrequency":350000}],"referenceVolumetricLosses":null}]}},"numberStacks":1,"shape":{"aliases":["EL 22/4","EL 22/8"],"dimensions":{"A":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.0224,"minimum":0.0216,"nominal":null},"B":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.00412,"minimum":0.00392,"nominal":null},"C":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.0179,"minimum":0.0173,"nominal":null},"D":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.0021,"minimum":0.0019,"nominal":null},"E":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.01868,"minimum":0.01798,"nominal":null},"F":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.00571,"minimum":0.00541,"nominal":null},"F2":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.01304,"minimum":0.01254,"nominal":null},"R":{"excludeMaximum":null,"excludeMinimum":null,"maximum":null,"minimum":0.0005,"nominal":null}},"family":"planarEL","familySubtype":null,"magneticCircuit":"open","name":"EL 22/4.0","type":"standard"},"type":"twoPieceSet"},"geometricalDescription":[{"coordinates":[0,0,0],"dimensions":null,"insulationMaterial":null,"machining":[{"coordinates":[0,0.00002,0],"length":0.00004}],"material":"95","rotation":[3.141592653589793,3.141592653589793,0],"shape":{"aliases":["EL 22/4","EL 22/8"],"dimensions":{"A":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.0224,"minimum":0.0216,"nominal":null},"B":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.00412,"minimum":0.00392,"nominal":null},"C":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.0179,"minimum":0.0173,"nominal":null},"D":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.0021,"minimum":0.0019,"nominal":null},"E":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.01868,"minimum":0.01798,"nominal":null},"F":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.00571,"minimum":0.00541,"nominal":null},"F2":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.01304,"minimum":0.01254,"nominal":null},"R":{"excludeMaximum":null,"excludeMinimum":null,"maximum":null,"minimum":0.0005,"nominal":null}},"family":"planarEL","familySubtype":null,"magneticCircuit":"open","name":"EL 22/4.0","type":"standard"},"type":"halfSet"},{"coordinates":[0,0,0],"dimensions":null,"insulationMaterial":null,"machining":null,"material":"95","rotation":[0,0,0],"shape":{"aliases":["EL 22/4","EL 22/8"],"dimensions":{"A":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.0224,"minimum":0.0216,"nominal":null},"B":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.00412,"minimum":0.00392,"nominal":null},"C":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.0179,"minimum":0.0173,"nominal":null},"D":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.0021,"minimum":0.0019,"nominal":null},"E":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.01868,"minimum":0.01798,"nominal":null},"F":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.00571,"minimum":0.00541,"nominal":null},"F2":{"excludeMaximum":null,"excludeMinimum":null,"maximum":0.01304,"minimum":0.01254,"nominal":null},"R":{"excludeMaximum":null,"excludeMinimum":null,"maximum":null,"minimum":0.0005,"nominal":null}},"family":"planarEL","familySubtype":null,"magneticCircuit":"open","name":"EL 22/4.0","type":"standard"},"type":"halfSet"}],"manufacturerInfo":null,"name":"95 EL 22/4.0 gapped 0.04 mm","processedDescription":{"columns":[{"area":0.0000644778,"coordinates":[0,0,0],"depth":0.01279,"height":0.004,"minimumDepth":null,"minimumWidth":null,"shape":"oblong","type":"central","width":0.00556},{"area":0.000032296,"coordinates":[0.0100825,0,0],"depth":0.0176,"height":0.004,"minimumDepth":null,"minimumWidth":null,"shape":"rectangular","type":"lateral","width":0.001835},{"area":0.000032296,"coordinates":[-0.0100825,0,0],"depth":0.0176,"height":0.004,"minimumDepth":null,"minimumWidth":null,"shape":"rectangular","type":"lateral","width":0.001835}],"depth":0.017599999999999998,"effectiveParameters":{"effectiveArea":0.00006624550797787937,"effectiveLength":0.027346079078589734,"effectiveVolume":0.0000018115548997644361,"minimumArea":0.00006416279632679488},"height":0.00804,"thermalResistance":null,"width":0.022,"windingWindows":[{"angle":null,"area":0.00002554,"coordinates":[0.00278,0],"height":0.004,"radialHeight":null,"sectionsAlignment":null,"sectionsOrientation":null,"shape":null,"width":0.006385}]}},"manufacturerInfo":{"name":"OpenMagnetics","reference":"My custom magnetic"}},"outputs":[]})";
 
     OpenMagnetics::Settings::GetInstance().set_coil_delimit_and_compact(true);
@@ -2826,7 +2843,7 @@ TEST_CASE("Test_CoilAdviser_Wire_Adviser_Hang_Toroid_Double_Insulation",
 // ignore (only the strand was checked against the maximum). See
 // MagneticFilterSolidInsulationRequirements::evaluate_magnetic.
 TEST_CASE("Test_CoilAdviser_NonIsolatedInductor_NotInsulatedWire",
-          "[adviser][coil-adviser][insulation][smoke-test]") {
+          "[adviser][coil-adviser][insulation]") {
     clear_databases();
     auto& settings = OpenMagnetics::Settings::GetInstance();
     settings.reset();
@@ -2981,7 +2998,7 @@ TEST_CASE("Test_Synthesized_Litz_0101mm_Strand_Simulates", "[coil-adviser][litz]
     settings.reset();
 }
 
-TEST_CASE("Test_CoilAdviser_Real_Winding_Adds_Reversed_Patterns", "[adviser][coil-adviser][real-geometry]") {
+TEST_CASE("Test_CoilAdviser_Real_Winding_Adds_Reversed_Patterns", "[adviser][coil-adviser][real-geometry]" "[smoke-test]") {
     // ABT #609: an ideal winding is radially symmetric under pattern reversal, so get_patterns
     // caps the enumeration at n!/2 and a 2-winding transformer gets ONE pattern (order 01). A
     // REAL winding is not symmetric: leads, margins and blocking load the two orders differently
@@ -3023,7 +3040,7 @@ TEST_CASE("Test_CoilAdviser_Real_Winding_Adds_Reversed_Patterns", "[adviser][coi
 // reinforced rule (three layers, or fully-insulated-wire grades) to every class, so the
 // "one side insulated" combinations get_solid_insulation_requirements_for_wires builds for
 // BASIC insulation needed margin tape as well, and never avoided it.
-TEST_CASE("Test_Needs_Margin_Depends_On_The_Insulation_Class", "[adviser][coil-adviser][insulation][smoke-test]") {
+TEST_CASE("Test_Needs_Margin_Depends_On_The_Insulation_Class", "[adviser][coil-adviser][insulation]") {
     WireSolidInsulationRequirements functional;
     functional.set_minimum_grade(1);
     functional.set_minimum_number_layers(1);
@@ -3486,7 +3503,7 @@ TEST_CASE("Test_CoilAdviser_Beyond_Wire_Limits_Only_As_Invalid", "[adviser][coil
     settings.reset();
 }
 
-TEST_CASE("Test_CoilAdviser_Ranks_The_Wound_Coils_By_Losses", "[adviser][coil-adviser]") {
+TEST_CASE("Test_CoilAdviser_Ranks_The_Wound_Coils_By_Losses", "[adviser][coil-adviser]" "[smoke-test]") {
     // A 300 kHz, 10 A peak-to-peak AC inductor (15 turns on an ETD 49). The first wire that fits is
     // a 3.7 mm solid round wire (Round 7.0), some thirty skin depths thick at this frequency; the
     // adviser used to return it because it fitted first. It now winds a pool of coils and keeps
@@ -3534,7 +3551,7 @@ TEST_CASE("Test_CoilAdviser_Ranks_The_Wound_Coils_By_Losses", "[adviser][coil-ad
     settings.reset();
 }
 
-TEST_CASE("Test_CoilAdviser_Coils_Whose_Losses_Cannot_Be_Evaluated_Are_Rejected_With_A_Reason", "[adviser][coil-adviser]") {
+TEST_CASE("Test_CoilAdviser_Coils_Whose_Losses_Cannot_Be_Evaluated_Are_Rejected_With_A_Reason", "[adviser][coil-adviser]" "[smoke-test]") {
     // Material 67's Steinmetz fit spans 2-20 MHz and this operating point runs at 100 kHz, so
     // MagneticFilterLosses cannot evaluate any wound coil. The adviser must not throw for that and
     // must not invent a loss. Rewritten (ABT #1394, Alf approved 2026-11-01; fixture unchanged): a coil
@@ -3616,7 +3633,7 @@ static OpenMagnetics::Mas load_web_flyback_advise_all(bool realWinding) {
     return mas;
 }
 
-TEST_CASE("Test_CoilAdviser_Web_Cmc_Advise_All_Ranks_Coils_Without_A_Given_Magnetizing_Current", "[adviser][coil-adviser][bug]") {
+TEST_CASE("Test_CoilAdviser_Web_Cmc_Advise_All_Ranks_Coils_Without_A_Given_Magnetizing_Current", "[adviser][coil-adviser][bug]" "[smoke-test]") {
     // The web's default CMC (T 10.5/5.5/20 in R12KZ; a 150 kHz common-mode point and a 50 Hz line
     // point whose windings carry opposite currents and no voltage), wire "Advise all". The loss
     // ranking of the wound coils asked MagneticSimulator for core losses, which copied the
@@ -3908,7 +3925,7 @@ TEST_CASE("Test_CoilAdviser_Web_Flyback_97_Advise_All_Returns_Coils_In_Loss_Orde
     settings.reset();
 }
 
-TEST_CASE("Test_CoilAdviser_Web_Flyback_97_Advise_All_Builder_Rewind_Stays_In_Its_Window", "[adviser][coil-adviser][coil][bug][abt-2116]") {
+TEST_CASE("Test_CoilAdviser_Web_Flyback_97_Advise_All_Builder_Rewind_Stays_In_Its_Window", "[adviser][coil-adviser][coil][bug][abt-2116]" "[smoke-test]") {
     // ABT #2116: the web's flyback on material 97 (EQ 26/19/7, 0.18 mm gap), wire "Advise all", then the
     // builder's re-wind of the advised coil. The adviser lays the Secondary's 5 turns x 2 parallels of
     // 1.02 mm litz in 2 layers of 5 (2.04 mm), the Primary's 42 turns of 0.483 mm in 4 layers
@@ -4084,7 +4101,7 @@ TEST_CASE("Test_CoilAdviser_Rejects_A_Coil_Whose_Core_Saturates_Past_Its_Curve_I
 }
 
 TEST_CASE("Test_CoilAdviser_Temperature_Gate_Rejects_A_Coil_Whose_Losses_Cannot_Be_Evaluated",
-          "[adviser][coil-adviser][bug][abt-1394]") {
+          "[adviser][coil-adviser][bug][abt-1394]" "[smoke-test]") {
     // ABT #1394 (Alf, 2026-10-31): the temperature gate holds every wound coil to the temperature limit. A coil whose
     // losses cannot be evaluated has no temperature the limit could accept, so the gate rejects it and says why; it
     // is not passed on unjudged. Here: TP5H, whose Steinmetz fit covers 1-5 MHz only, at 100 kHz with material-data
@@ -4122,5 +4139,34 @@ TEST_CASE("Test_CoilAdviser_Temperature_Gate_Rejects_A_Coil_Whose_Losses_Cannot_
     CHECK(log.find("TP5H") != std::string::npos);
     CHECK(log.find("kept without a temperature verdict") == std::string::npos);
     CHECK(log.find("ABT #") == std::string::npos);
+    settings.reset();
+}
+
+TEST_CASE("Test_Real_Winding_Tie_Judge_Takes_A_Sibling_Lead_On_The_Corner", "[adviser][coil-adviser][real-geometry][abt-2693]") {
+    // ABT #2693: the MagneticAdviser's best E-family litz transformer for the MVB++ sweep spec (E 26/9.5/14.1, 97, two
+    // parallels per winding). With real winding geometry on, the lead planner's tie judge threw std::logic_error "meets
+    // the lead of winding 'Secondary' parallel 1 exit off the face straight": that sibling's lane is 3.361 mm out, on the
+    // corner past the face straight (3.175 mm). The member's row end lies on the face straight only, so a sibling on the
+    // corner meets the member's turn at its uniform climb; the judge now goes on, and the real winder answers this design
+    // with its own verdict (here: the section cannot hold its turns) instead of aborting the whole advise.
+    auto path = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "abt2693_e26_litz_sibling_lane_on_corner.json");
+    std::ifstream file(path);
+    REQUIRE(file.good());
+    auto stored = json::parse(file);
+    OpenMagnetics::Mas mas;
+    mas.set_inputs(OpenMagnetics::Inputs(stored.at("inputs"), false));
+    OpenMagnetics::Magnetic magnetic;
+    magnetic.set_core(OpenMagnetics::Core(stored.at("magnetic").at("core")));
+    magnetic.set_coil(OpenMagnetics::Coil(stored.at("magnetic").at("coil"), false));
+    mas.set_magnetic(magnetic);
+
+    settings.reset();
+    settings.set_coil_use_real_winding_geometry(true);
+    MagneticFilterRealWinding filter;
+    std::pair<bool, double> verdict;
+    REQUIRE_NOTHROW(verdict = filter.evaluate_magnetic(&mas.get_mutable_magnetic(), &mas.get_mutable_inputs()));
+    INFO(filter.get_last_reason());
+    CHECK(!verdict.first);
+    CHECK(filter.get_last_reason().find("tie judge") == std::string::npos);
     settings.reset();
 }

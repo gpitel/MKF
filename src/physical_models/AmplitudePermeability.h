@@ -4,6 +4,7 @@
 #include "support/Utils.h"
 
 #include "constructive_models/Core.h"
+#include "physical_models/HysteresisOperator.h"
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -82,6 +83,31 @@ class AmplitudePermeability {
         static std::optional<double> get_amplitude_permeability(const CoreMaterial& coreMaterial, std::optional<double> magneticFluxDensityPeak, std::optional<double> magneticFieldStrengthPeak, double temperature=defaults.ambientTemperature);
         static std::optional<double> get_amplitude_permeability(std::string coreMaterialName, std::optional<double> magneticFluxDensityPeak, std::optional<double> magneticFieldStrengthPeak, double temperature=defaults.ambientTemperature);
 
+        // SECANT amplitude permeability mu_a(B_pk) = B_pk / (mu0 H_pk) on the normal magnetisation curve,
+        // the locus of the tips of symmetric minor loops: what a sine drive of peak B_pk sees. (The function
+        // above is a different quantity, a slope near the loop tip, used for DC bias.)
+        // Source: the material's measured bhCycle when MAS has one at exactly this temperature, otherwise the
+        // Roshen loop built from its own Bsat, Hsat, Br and Hc at this temperature. A symmetric minor loop is the
+        // major loop's two branches shifted towards each other until they meet, so its tip lies on the mean of
+        // the branches at equal H: B_n(H) = (B_up(H) + B_down(H)) / 2.
+        // Throws (CALCULATION_INVALID_INPUT) for B_pk <= 0 and outside the curve's range. Never extrapolates.
+        static double get_secant_amplitude_permeability(const CoreMaterial& coreMaterial, double magneticFluxDensityPeak, double temperature);
+        // the [lowest, highest] peak flux density get_secant_amplitude_permeability answers for (Roshen: 0 .. Bsat)
+        static std::pair<double, double> get_secant_amplitude_permeability_range(const CoreMaterial& coreMaterial, double temperature);
+        // which source the function above uses for this material and temperature
+        static bool secant_amplitude_permeability_uses_measured_loop(const CoreMaterial& coreMaterial, double temperature);
+
+        // ABT #2814: the rate-independent hysteresis operator of a material (HysteresisOperator.h: Lorentzian
+        // Preisach plus a reversible curve, with remanence, coercivity and closed minor loops). Its loop data at this
+        // temperature: Bsat and Hsat (Core::get_magnetic_flux_density_saturation / _field_strength_saturation), Br and
+        // Hc (Core::get_remanence / get_coercive_force) and mu_i (InitialPermeability::get_initial_permeability).
+        // Throws MATERIAL_DATA_MISSING for a property MAS does not have.
+        static Hysteresis::LoopData get_hysteresis_loop_data(const CoreMaterial& coreMaterial, double temperature);
+        // the operator identified from that loop data with the shape the measured MAS loops favour
+        // (Hysteresis::kPreisachShape), starting demagnetised. Throws INVALID_CORE_MATERIAL_DATA when the data cannot
+        // form such a loop (e.g. Br at or above Bsat - mu0 Hsat).
+        static Hysteresis::LorentzianPreisach get_hysteresis_operator(const CoreMaterial& coreMaterial, double temperature);
+
 };
 
 class BHLoopModel {
@@ -118,6 +144,18 @@ class BHLoopRoshenModel : public BHLoopModel {
                                                     double temperature,
                                                     std::optional<double> magneticFluxDensityPeak,
                                                     std::optional<double> magneticFieldStrengthPeak);
+    // B on the major loop's upper or lower branch at field H (Roshen's two half-loop hyperbolas,
+    // parameters from get_major_loop_parameters)
+    static double major_loop_flux_density(double magneticFieldStrength, bool upper, double coerciveForce,
+                                          double a1, double b1, double b2);
+    // The secant amplitude permeability's branch shape, B = Bm u / (1 + u^n)^(1/n), u = (H +- Hc) / H0, n = 1.75
+    // (Roshen's hyperbola is n = 1; see AmplitudePermeability.cpp). Bm, H0 ("fluxDensityScale", "fieldScale") from
+    // Br and (Hsat, Bsat). Used only by get_secant_amplitude_permeability.
+    static double knee_loop_flux_density(double magneticFieldStrength, bool upper, double coerciveForce,
+                                         double fluxDensityScale, double fieldScale);
+    static std::map<std::string, double> get_knee_loop_parameters(double saturationMagneticFieldStrength,
+                                                                  double saturationMagneticFluxDensity,
+                                                                  double coerciveForce, double remanence);
     std::map<std::string, double> get_major_loop_parameters(double saturationMagneticFieldStrength,
                                                             double saturationMagneticFluxDensity,
                                                             double coerciveForce,

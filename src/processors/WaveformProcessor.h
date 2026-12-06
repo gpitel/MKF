@@ -68,7 +68,7 @@ class WaveformProcessor {
     // The ONE source of every harmonic's amplitude (calculate_harmonics_data: |c_0|, 2 |c_k|) and
     // phase (calculate_harmonic_phasor), so the two can never disagree (ABT #1880). The method
     // and period rule are those listed under calculate_harmonics_data below: open uniform axis
-    // = samples (period N dt), closed axis = knots (period = span), denser = resampled, no axis
+    // = samples (period N dt), closed axis = knots (period = span), denser = knots too, no axis
     // = plain DFT of the samples (period 1 / frequency).
     struct FourierSeries {
         std::vector<std::complex<double>> coefficients;
@@ -126,9 +126,10 @@ class WaveformProcessor {
     //    exact series of the periodic linear interpolant of the samples, which is the N-point
     //    DFT times sinc^2(pi k / N), K = N/2; N points on an uneven time axis, or on a CLOSED
     //    uniform axis ([t0, t0 + T], last point = first), are knots, as above (ABT #1879);
-    //  - denser knots than N that are not a sampled waveform: sampled at their own power-of-2
-    //    resolution first (a closed form over thousands of knots costs O(knots x harmonics)),
-    //    then as above;
+    //  - denser knots than N that are not a sampled waveform: the exact series of the knots,
+    //    K = M/2 with M the knot count rounded up to a power of 2, computed in O(M log M) (the
+    //    knots' interpolant on M uniform instants plus the exact remainder of every knot between
+    //    two of them, ABT #2575);
     //  - no time axis: samples only, no knots to be exact about: the plain DFT, harmonics
     //    0..N/2-1, as before.
     // The coefficients come from calculate_fourier_series, the same ones that give the phases
@@ -138,6 +139,18 @@ class WaveformProcessor {
                                                    bool trimHarmonics = true,
                                                    double harmonicAmplitudeThreshold = 0.05,
                                                    size_t numberPointsSampledWaveforms = 128);
+
+    // RMS of the harmonics at or above minimumFrequency (Hz, > 0): sqrt(sum a_k^2 / 2) over the
+    // listed harmonics with f_k >= minimumFrequency, a_k their MAS (peak) amplitudes. A line-
+    // frequency choke's switching ripple is the RMS of its current's harmonics from N times the
+    // line frequency up. With harmonicAmplitudeThreshold, only the main harmonics count: those
+    // get_main_harmonic_indexes keeps (amplitude x sqrt(f) at least the threshold times the largest),
+    // the rule calculate_harmonics_data trims an imported waveform's list with. Throws
+    // CalculationException(HARMONICS_NONE_AT_OR_ABOVE_FREQUENCY) when no harmonic counts: the list
+    // has none at or above minimumFrequency, or none of those is a main harmonic.
+    static double calculate_harmonics_rms(const MAS::Harmonics& harmonics,
+                                          double minimumFrequency,
+                                          std::optional<double> harmonicAmplitudeThreshold = std::nullopt);
 
     static MAS::ProcessedWaveform calculate_processed_data(MAS::Waveform waveform,
                                                            double frequency,
@@ -169,6 +182,16 @@ class WaveformProcessor {
     static bool is_waveform_sampled(const MAS::Waveform& waveform, size_t numberPointsSampledWaveforms = 128);
     static bool is_waveform_imported(const MAS::Waveform& waveform, size_t numberPointsSampledWaveforms = 128);
     static double calculate_waveform_average(const MAS::Waveform& waveform);
+    // The level a processed waveform's AC part swings about, as the AC-peak readers subtract it
+    // from the peak (ABT #2718): the midpoint (max + min) / 2 of the shapes whose offset is their
+    // mean (triangular, rectangular, secondary rectangular, sinusoidal, custom), from the positive
+    // and negative peaks, or from the shape when they are absent; the offset itself for the shapes
+    // whose offset is a shape parameter (unipolar, flyback, dead-time, bipolar). Throws for a
+    // custom waveform without its peaks: it has no shape to read the midpoint from.
+    static double calculate_swing_centre(const MAS::ProcessedWaveform& processed);
+    // The same for a signal: a custom processed block given without its peaks (the schema allows
+    // it) takes the midpoint of the signal's own waveform, the data the shape is known from.
+    static double calculate_swing_centre(const MAS::SignalDescriptor& signal);
     // Keeps only the corners of a waveform (points where the slope changes) and closes it
     // periodically. Without a frequency the axis is taken as sampled, open by one step
     // ([t0, t0 + T - dt]), and the first sample is appended at t_N-1 + dt. With the excitation

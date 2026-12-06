@@ -129,6 +129,81 @@ enum class RoutePlane {
     //     consumer may infer it from the rectangle (a radial climb of a tall RECTANGULAR/FOIL wire
     //     can be SHORTER than the wire's own height, so even "the longer dimension" misreads it).
     FRONT_YZ,
+    // ABT #2879: a toroid's TOP face (+Z), where the return of a ring wound Z runs azimuthally back
+    // at its last turn's radius (ConnectionRoute::toroidalReturn). Out of the XY cut like FRONT_YZ:
+    // the XY Painter skips the rectangle, it blocks no slot and charges no filling factor; its copper
+    // is its routedLength.
+    TOROID_TOP_FACE,
+};
+
+// ABT #2879: how a toroidal Z return leaves its ring. RISER_AT_LAST_TURN: the last turn's inner
+// crossing (its bore leg, at the ring's radius and the last turn's azimuth) carries on straight up,
+// past the top face, to the lane height; at that height the wire steps radially out to its lane
+// radius (0 for lane 0) and bends into the azimuthal arc.
+enum class ToroidalReturnDeparture {
+    RISER_AT_LAST_TURN,
+};
+
+// ABT #2879: how a toroidal Z return reaches the next ring. WRAP_AT_DROP_AZIMUTH: at the drop
+// azimuth the wire leaves the lane radially OUTWARD over the top face at the lane height, goes down
+// the core's outside and back in along the bottom face at the next ring's level -- the top, outside
+// and bottom of the ring's last turn, whose inner crossing was the riser -- and then rises in the bore
+// as the next ring's first turn. The drop azimuth is NOT that turn's station: the bottom face takes
+// the wire from the drop azimuth to it (ToroidalReturn::landingWaypoints).
+enum class ToroidalReturnLanding {
+    WRAP_AT_DROP_AZIMUTH,
+};
+
+// ABT #2879: how a lifted turn comes back down past the returns it rides over. TWO_BENDS: a plain
+// step, two opposite bends of ToroidalTurnLift::bendRadius between stepDownStartRadius (the end of the
+// plateau, where the first bend starts) and stepDownEndRadius (where the second ends, the turn back at
+// its own height); a vertical joins the two bends when the lift is more than twice the bend radius,
+// else they meet tangent (an S of two arcs). No ramp at any other angle.
+enum class ToroidalStepDown {
+    TWO_BENDS,
+};
+
+// ABT #2879 (Alf, 2026-12-03): the return of a toroidal ring wound Z, ring j -> ring j+1, one per
+// parallel. "The return turns on a wire that runs at constant radius, on the top part (+Z), from the
+// same radius that the last turn: when it finishes in its internal XY coordinate, we just increase a
+// bit the height, and do a azimuthal wire there, at that radius." Every length in metres, every angle
+// in radians, azimuths about the core axis in the core's XY plane (atan2(y, x) of the turn coordinates),
+// radii from the core axis. Heights are above the core's TOP face; MKF lays a ring's top-face run as
+// far above that face as its inner crossing is from the winding window's wall (windowRadius - r).
+struct ToroidalReturn {
+    RoutePlane plane = RoutePlane::TOROID_TOP_FACE;
+    int64_t laneIndex = 0;            // = the parallel: lanes side by side radially, lane i at ringRadius + i * wire OD
+    double ringRadius = 0;            // the radius of ring j's inner crossings (its last turn's)
+    double laneRadius = 0;            // the arc's centreline radius: ringRadius + laneIndex * wire OD
+    double laneHeight = 0;            // the arc's centreline height above the top face: ring j's top-run height, plus
+                                      // the largest lift of ring j's turns under the arc, plus one wire OD (touching)
+    double startAzimuth = 0;          // the last turn's azimuth, where the riser stands
+    double dropAzimuth = 0;           // where the arc ends and the wrap leaves (ToroidalReturnLanding)
+    double sweep = 0;                 // signed arc from startAzimuth to dropAzimuth: negative = clockwise seen from +Z
+    double wireOuterDiameter = 0;     // the lane wire's OD, the bump it lays
+    double nextRingRadius = 0;        // the radius of ring j+1's inner crossings
+    ToroidalReturnDeparture departure = ToroidalReturnDeparture::RISER_AT_LAST_TURN;
+    ToroidalReturnLanding landing = ToroidalReturnLanding::WRAP_AT_DROP_AZIMUTH;
+    // The bottom-face path of the wrap, XY {x, y} at ring j+1's radius: the drop azimuth's point, then
+    // ring j+1's first turn's (the turn named ConnectionRoute::toTurn). Equal when the two coincide.
+    std::vector<std::vector<double>> landingWaypoints;
+};
+
+// ABT #2879: a turn whose TOP-face run rides over one or more toroidal Z returns (and over the lifted
+// turns of the rings beneath it): the bumps add up, ring k of a section rises k wire ODs. Units and
+// frame as ToroidalReturn. The run leaves the turn's inner crossing at plateauStartRadius (the turn's
+// own radius: its bore leg carries on straight up by `lift`), stays `lift` above its own height up to
+// stepDownStartRadius and steps down as `stepDown` says, back at its own height from stepDownEndRadius.
+struct ToroidalTurnLift {
+    std::string turn;
+    std::string winding;
+    double lift = 0;                  // added to the run's height above the top face
+    double height = 0;                // the run's own height above the top face, unlifted (windowRadius - r)
+    double plateauStartRadius = 0;
+    double stepDownStartRadius = 0;
+    double stepDownEndRadius = 0;
+    double bendRadius = 0;            // = ConnectionLayout::wireBendRadius of the turn's winding
+    ToroidalStepDown stepDown = ToroidalStepDown::TWO_BENDS;
 };
 
 // ABT #685 (Alf, 2026-08-16): WHAT a connection between two electrically-consecutive turns of one
@@ -718,6 +793,10 @@ struct ConnectionRoute {
     // (an exit's reversed) -- the radial run toroidal_connection_reserved_spaces reserves. Such a lead has
     // no connection face, so no lane, slot or wrap direction; its copper is its footprint in that plane.
     bool toroidal = false;
+    // ABT #2879: on a TOROIDAL Z_DRAGBACK (toroidal == true), the return of a ring wound Z, laid on the top face
+    // (ToroidalReturn). Its `waypoints` are then XY {x, y}: the last turn, the lane at the start azimuth, the arc
+    // sampled every 5 degrees or less, the lane at the drop azimuth, then landingWaypoints. Empty on every other route.
+    std::optional<ToroidalReturn> toroidalReturn;
     // ABT #1174: the sleeve's outer diameter on a sleeved TERMINAL route, empty otherwise.
     std::optional<double> sleeveOuterDiameter;
     // ABT #1269: where this SLEEVED lead crosses the margin's INNER face, on the turn axis and in
@@ -1163,6 +1242,9 @@ struct ConnectionLayout {
     // draws a corner at exactly this radius where its tangent fits the space the corner has, and otherwise sharp; it
     // never picks a radius of its own. Filled by get_connection_layout for every winding.
     std::map<std::string, double> wireBendRadius;
+    // ABT #2879: every turn of a toroid whose top-face run rides over a Z return (ToroidalTurnLift), in turn
+    // order. Empty for every other coil, and for a toroid with no stated Z.
+    std::vector<ToroidalTurnLift> toroidalTurnLifts;
     // Total displacement a turn at `radius` on `side` rides over.
     double ride_at(double radius, int side) const {
         double ride = 0;
@@ -1310,6 +1392,13 @@ class Coil : public MAS::Coil {
         std::optional<Inputs> _inputs;
         std::map<std::string, CoilAlignment> _turnsAlignmentPerSection;
         std::map<std::string, WindingOrientation> _layersOrientationPerSection;
+        // ABT #2899: the number of layers the user FORCED on a section, by section name. wind_by_sections
+        // writes it onto the section it builds as section.numberLayers and apply_custom_section_rects keeps
+        // it on a drawn rect, so every wind honours it (wind_by_layers sizes the section to hold it).
+        std::map<std::string, size_t> _numberLayersPerSection;
+        // True while wind_by_layers winds a virtualized (woundWith) description, whose sections are put back
+        // afterwards: a section resized there for its forced layers would be lost, so it is refused instead.
+        bool _windingVirtualizedLayers = false;
         // ABT #1531: per litz winding, the oval footprint {width, height} a flattened wind laid it at
         // and its k. get_wires() and resolve_wire(index) hand the footprint to the wire.
         std::map<size_t, std::pair<double, double>> _litzWoundFootprintPerWinding;
@@ -1568,6 +1657,63 @@ class Coil : public MAS::Coil {
             double availableWidth, const std::vector<Wire>& wirePerWinding);
         bool wind_by_round_sections(std::vector<double> proportionPerWinding, std::vector<size_t> pattern, size_t repetitions);
         bool wind_by_rectangular_layers();
+        // ABT #2899: grows a section forced to N layers (section.numberLayers) until it holds them, within its
+        // group's rect; refuses with COIL_FORCED_LAYERS_DO_NOT_FIT when even that cannot. True when it resized.
+        bool fit_section_to_forced_layers(Section& section, size_t windingIndex, uint64_t physicalTurnsInSection,
+                                          uint64_t parallelsInSection, const Wire& wire);
+        // ABT #2899: what laying a section's turns in exactly `layers` layers takes, as
+        // wind_by_rectangular_layers lays them: the depth across the layers (wire plus interlayer insulation) and the
+        // turn slots along a layer (whole rows of every parallel, plus the real-winding corridors of the previous pass).
+        struct ForcedLayersNeed {
+            uint64_t layers = 0;
+            size_t acrossAxis = 0;
+            size_t alongAxis = 1;
+            double wireAcross = 0;
+            double wireAlong = 0;
+            double insulationThickness = 0;
+            double neededAcross = 0;
+            bool oneTurnPerLayer = false;
+            uint64_t turnsPerLayer = 0;
+            uint64_t corridorSlots = 0;
+            uint64_t slotsNeeded = 0;
+            double neededAlong = 0;
+        };
+        ForcedLayersNeed forced_layers_need(const Section& section, size_t windingIndex, uint64_t layers,
+                                            uint64_t physicalTurnsInSection, uint64_t parallelsInSection, const Wire& wire);
+        // ABT #2899 (Alf, 2026-12-05): on a full wind, the stacking space of a rectangular group's sections when some
+        // are forced to a layer count their share cannot hold. Forced sections get the size their count needs; the
+        // unforced ones share what is left, shrunk as needed. Refuses with COIL_FORCED_LAYERS_DO_NOT_FIT when the
+        // forced sections alone exceed the window, or when a shrunk unforced section cannot hold its turns. Empty
+        // (nothing changes) when no forced section needs more than its share. Keyed by position in
+        // orderedSectionsWithInsulation, like keep_stored_section_heights.
+        std::map<size_t, double> share_rectangular_window_with_forced_sections(
+            const Group& group,
+            const std::vector<std::pair<ElectricalType, std::pair<size_t, double>>>& orderedSectionsWithInsulation,
+            const std::map<size_t, double>& keptSectionHeights, const std::vector<size_t>& numberSectionsPerWinding,
+            const std::vector<WindingStyle>& windByConsecutiveTurns,
+            const std::vector<std::vector<double>>& remainingParallelsProportion, size_t conductionSectionOffset,
+            const std::vector<Wire>& wirePerWinding);
+        // ABT #2899: the toroid sibling for a CONTIGUOUS arrangement: shares the window's angle the same way.
+        // sectionAngles (one per conduction section, in order) is rewritten in place; true when it changed.
+        bool share_round_window_with_forced_sections(
+            const Group& group,
+            const std::vector<std::pair<ElectricalType, std::pair<size_t, double>>>& orderedSectionsWithInsulation,
+            std::vector<double>& sectionAngles, const std::vector<size_t>& numberSectionsPerWinding,
+            const std::vector<WindingStyle>& windByConsecutiveTurns,
+            const std::vector<std::vector<double>>& remainingParallelsProportion, size_t conductionSectionOffset,
+            const std::vector<Wire>& wirePerWinding);
+        // ABT #2899: the turn slots real winding keeps free in each ring of a toroid section (the input corridor of
+        // every ring after the first, plus the connection corridors of the previous pass), as wind_by_round_sections
+        // and wind_by_round_layers count them. Empty when real winding is off.
+        std::vector<int64_t> round_section_blocked_slots(size_t windingIndex, const std::string& sectionName);
+        // ABT #2899: the toroid sibling of fit_section_to_forced_layers: grows a section forced to N rings (its
+        // angle within its group, its depth within the window) until the rings hold its turns, and returns whether
+        // it resized plus the turns each of the N rings takes. Refuses with COIL_FORCED_LAYERS_DO_NOT_FIT when even
+        // the window cannot hold them.
+        std::pair<bool, std::vector<int64_t>> fit_round_section_to_forced_layers(Section& section, size_t windingIndex,
+                                                                                uint64_t physicalTurnsInSection, const Wire& wire,
+                                                                                double windingWindowRadialHeight,
+                                                                                const std::vector<int64_t>* blockedSlotsPerLayer);
         bool wind_by_round_layers();
         bool wind_by_rectangular_turns();
         bool wind_by_round_turns();
@@ -1684,6 +1830,10 @@ class Coil : public MAS::Coil {
         // dimensions, with its winding's wire's (ABT #2109: a round or litz wire's outer diameter, a
         // rectangular, planar or foil wire's outer width and height). Throws when neither gives it;
         // turn_outlines_unknown_reason says so first.
+        // ABT #2478: throws CoincidentTurnsException, naming them, when two turns of the turns description are at
+        // the same position (to 1e-9 of the coordinates' unit). A turn overlapping another only in part is a
+        // finding (judge_copper_overlaps), not this.
+        void check_no_coincident_turns() const;
         std::vector<CopperOverlap> judge_copper_overlaps();
         // The same judgement of a given connection layout (the routes and reserved spaces that
         // get_connection_reserved_spaces returns): judge_copper_overlaps() passes the coil's own. Lets a
@@ -1968,6 +2118,14 @@ class Coil : public MAS::Coil {
         void restore_layers_orientation_per_section(std::map<std::string, WindingOrientation> perSection) {
             _layersOrientationPerSection = std::move(perSection);
         }
+        // ABT #2899 (Alf, 2026-12-05): a STORED design keeps the layer count its sections were forced to: every
+        // conduction section that states numberLayers is wound in exactly that many layers, as if
+        // set_number_layers had been called for it. Keyed by the wound name, as the orientations above; counts
+        // already forced win. Returns the map as it was before, for the caller to restore after its wind.
+        std::map<std::string, size_t> preload_number_layers_from_stored_sections();
+        void restore_number_layers_per_section(std::map<std::string, size_t> perSection) {
+            _numberLayersPerSection = std::move(perSection);
+        }
         // ABT #1487 (R5, Alf 2026-09-29): MKF sizes sections by need when it CREATES a design, but a
         // STORED design's section heights (a customer may have corrected them) are kept when
         // magnetic_autocomplete re-winds it for real winding. Records, by section name, the stored
@@ -2075,6 +2233,15 @@ class Coil : public MAS::Coil {
         void set_layers_orientation(WindingOrientation layersOrientation, std::optional<std::string> sectionName = std::nullopt);
         void set_turns_alignment(CoilAlignment turnsAlignment, std::optional<std::string> sectionName = std::nullopt);
         void set_section_alignment(CoilAlignment sectionAlignment);
+        // ABT #2899: force the number of layers of the section named sectionName (MAS section.numberLayers).
+        // Every later wind lays that section in exactly numberLayers layers, resizing the section within its
+        // winding window when the layers do not fit it, and refusing with COIL_FORCED_LAYERS_DO_NOT_FIT when
+        // even the window cannot hold them. Zero layers is not a layer count and throws.
+        void set_number_layers(size_t numberLayers, const std::string& sectionName);
+        // Forget the forced count of one section, or of every section when no name is given.
+        void clear_number_layers(std::optional<std::string> sectionName = std::nullopt);
+        std::optional<size_t> get_forced_number_layers(const std::string& sectionName) const;
+        const std::map<std::string, size_t>& get_forced_number_layers_per_section() const { return _numberLayersPerSection; }
 
         WindingOrientation get_winding_orientation();
         WindingOrientation get_layers_orientation(std::optional<std::string> sectionName = std::nullopt) const;
@@ -2084,6 +2251,15 @@ class Coil : public MAS::Coil {
         // Resolves the U/Z winding order for a section: the section's own windingOrder if set,
         // else the bobbin winding window's windingOrder, else WindingOrder::Z (current behaviour).
         WindingOrder get_winding_order(const std::string& sectionName) const;
+        // ABT #2879: the U/Z order the design STATES for a section (the section's own, else the bobbin
+        // winding window's), empty when neither states one. get_winding_order resolves an unstated order
+        // to Z; a toroid's rings, which have been wound as U since ABT #1253, keep that unless Z is stated.
+        std::optional<WindingOrder> get_stated_winding_order(const std::string& sectionName) const;
+        // ABT #2879 (Alf, 2026-12-03): under real winding, a toroidal section whose stated order is Z
+        // winds every ring forward from its own start, and each ring returns to the next ring's start on
+        // the top face (+Z): the ring's last turn rises one wire OD above its own top at its own radius
+        // and runs azimuthally back at that radius (ConnectionKind::Z_DRAGBACK, RoutePlane::TOROID_TOP_FACE).
+        bool toroidal_rings_return_on_top_face(const std::string& sectionName, bool realWinding) const;
 
         // Real winding geometry (only meaningful when there is more than one conduction layer in a
         // section). Returns the rectangles of space reserved by terminal/connection leads crossing

@@ -759,9 +759,6 @@ WindingLossesOutput WindingProximityEffectLosses::calculate_proximity_effect_los
             secondaryQuadrature = std::move(secondaryQuadratureFields);
         }
 
-        double primaryLength = hasSecondaryCrossing ? wireLength / 2 : wireLength;
-        double secondaryLength = hasSecondaryCrossing ? wireLength / 2 : 0;
-
         std::optional<double> perpendicularOutlineFactor;
         if (perpendicularOutlineFactorPerTurn) {
             perpendicularOutlineFactor = perpendicularOutlineFactorPerTurn.value()[turnIndex];
@@ -783,9 +780,35 @@ WindingLossesOutput WindingProximityEffectLosses::calculate_proximity_effect_los
         if (parallelCurrentSplit && !parallelCurrentSplit->returnFlatTurnPerTurn.empty()) {
             returnFlatTurnIndex = parallelCurrentSplit->returnFlatTurnPerTurn.at(turnIndex);
         }
+        // ABT #2604: a return crossing cut into end pieces from end to end has no field points of its own; it is booked
+        // from its pieces all the same. Decided per harmonic from the cut that harmonic was solved on (its band's, ABT
+        // #2594): at one band's skin depth the crossing can be pieces from end to end, at another's keep full-thickness
+        // cells, which have their samples. A harmonic with no point at a crossing that has full-thickness cells in its cut
+        // has lost the samples those cells are booked from.
+        if (returnFlatTurnIndex && turnHasSecondCrossing) {
+            for (const auto& secondaryField : secondaryFields) {
+                const double frequency = secondaryField.get_frequency();
+                if (!secondaryField.get_data().empty() || frequency == 0) {
+                    continue;  // booked from its samples; at DC the field induces nothing
+                }
+                const auto& returnScreened = parallelCurrentSplit->flat_turns_at(parallelCurrentSplit->frequency_index(frequency))
+                                                 .at(returnFlatTurnIndex.value()).cellScreened;
+                if (std::find(returnScreened.begin(), returnScreened.end(), true) != returnScreened.end()) {
+                    throw CalculationException(ErrorCode::CALCULATION_INVALID_RESULT, "Width cells: turn " + turn.get_name() +
+                                               " has full-thickness cells at its return crossing at " + std::to_string(frequency) +
+                                               " Hz, yet no field point there");
+                }
+                hasSecondaryCrossing = true;
+            }
+        }
         if (returnFlatTurnIndex && !hasSecondaryCrossing) {
             throw InvalidInputException(ErrorCode::INVALID_INPUT, "Turn " + turn.get_name() + " has cells at a return crossing it has no field points at");
         }
+        // Split the turn's length between its crossings only once both are known: a return crossing booked from its pieces
+        // alone (above) takes its half too. Split before that decision, such a crossing was booked over no length and the
+        // other crossing over the whole turn, and a harmonic's loss depended on whether another band had field points.
+        const double primaryLength = hasSecondaryCrossing ? wireLength / 2 : wireLength;
+        const double secondaryLength = hasSecondaryCrossing ? wireLength / 2 : 0;
         if (auto martinezModel = std::dynamic_pointer_cast<WindingProximityEffectLossesMartinezModel>(model)) {
             martinezModel->set_flat_turn(parallelCurrentSplit, flatTurnIndex);
         }
@@ -1744,8 +1767,9 @@ double WindingProximityEffectLossesMartinezModel::calculate_flat_cell_losses(dou
         // No eddy currents at DC: the field induces nothing and the current is uniform.
         return 0;
     }
-    const auto& flat = _parallelCurrentSplit->flatTurns.at(_flatTurnIndex.value());
     const size_t frequencyIndex = _parallelCurrentSplit->frequency_index(frequency);
+    // The cells this harmonic was solved on (its band's cut, ABT #2594).
+    const auto& flat = _parallelCurrentSplit->flat_turns_at(frequencyIndex).at(_flatTurnIndex.value());
     const auto& cellCurrents = _parallelCurrentSplit->cellCurrentPerFrequency.at(frequencyIndex).at(_flatTurnIndex.value());
     const size_t numberCells = flat.cellWidths.size();
     if (cellCurrents.size() != numberCells) {
@@ -1757,52 +1781,61 @@ double WindingProximityEffectLossesMartinezModel::calculate_flat_cell_losses(dou
                                     " points where the in-phase field has " + std::to_string(data.size()));
     }
 
-    // The field along the faces at each cell centre, in cell order.
-    std::vector<double> parallelFieldSquared;
-    parallelFieldSquared.reserve(numberCells);
+    // The field along the faces at each full-thickness cell: the mean of its two face samples (see the field step), in
+    // cell order; an end piece has none (it is booked from its own current).
+    std::vector<double> parallelFieldSquared(numberCells, 0.0);
+    std::vector<size_t> samplePoints;
     for (size_t pointIndex = 0; pointIndex < data.size(); ++pointIndex) {
-        const auto& point = data[pointIndex];
-        if (!point.get_label() || point.get_label().value() != "cellsample") {
+        if (data[pointIndex].get_label() && data[pointIndex].get_label().value() == "cellsample") {
+            samplePoints.push_back(pointIndex);
+        }
+    }
+    if (flat.cellScreened.size() != numberCells) {
+        throw InvalidInputException(ErrorCode::INVALID_INPUT, "Width cells: " + std::to_string(flat.cellScreened.size()) + " screening flags for " +
+                                    std::to_string(numberCells) + " cells");
+    }
+    const size_t screenedCells = static_cast<size_t>(std::count(flat.cellScreened.begin(), flat.cellScreened.end(), true));
+    if (samplePoints.size() != 2 * screenedCells) {
+        throw InvalidInputException(ErrorCode::INVALID_INPUT, "Width cells: " + std::to_string(samplePoints.size()) + " cell samples for " +
+                                    std::to_string(screenedCells) + " full-thickness cells (two each)");
+    }
+    size_t nextSample = 0;
+    for (size_t cellIndex = 0; cellIndex < numberCells; ++cellIndex) {
+        if (!flat.cellScreened[cellIndex]) {
             continue;
         }
-        const size_t cellIndex = parallelFieldSquared.size();
-        if (cellIndex >= numberCells) {
-            throw InvalidInputException(ErrorCode::INVALID_INPUT, "Width cells: more cell samples than the turn's " + std::to_string(numberCells) + " cells");
+        double inPhase = 0;
+        double quadrature = 0;
+        for (size_t side = 0; side < 2; ++side, ++nextSample) {
+            const size_t pointIndex = samplePoints[nextSample];
+            const auto& point = data[pointIndex];
+            const double along = flat.along(point.get_point()[0], point.get_point()[1]);
+            if (std::abs(along - flat.cellCentres[cellIndex]) > 1e-9 * flat.width) {
+                throw InvalidInputException(ErrorCode::INVALID_INPUT, "Width cells: cell sample " + std::to_string(nextSample) + " is not at its cell");
+            }
+            // get_real() is Hx, get_imaginary() is Hy.
+            inPhase += (flat.wideAlongX ? point.get_real() : point.get_imaginary()) / 2;
+            if (quadratureData) {
+                const auto& quadraturePoint = (*quadratureData)[pointIndex];
+                quadrature += (flat.wideAlongX ? quadraturePoint.get_real() : quadraturePoint.get_imaginary()) / 2;
+            }
         }
-        const double along = flat.along(point.get_point()[0], point.get_point()[1]);
-        if (std::abs(along - flat.cellCentres[cellIndex]) > 1e-9 * flat.width) {
-            throw InvalidInputException(ErrorCode::INVALID_INPUT, "Width cells: cell sample " + std::to_string(cellIndex) + " is not at its cell's centre");
-        }
-        // get_real() is Hx, get_imaginary() is Hy.
-        double fieldSquared = std::pow(flat.wideAlongX ? point.get_real() : point.get_imaginary(), 2);
-        if (quadratureData) {
-            const auto& quadraturePoint = (*quadratureData)[pointIndex];
-            fieldSquared += std::pow(flat.wideAlongX ? quadraturePoint.get_real() : quadraturePoint.get_imaginary(), 2);
-        }
-        parallelFieldSquared.push_back(fieldSquared);
-    }
-    if (parallelFieldSquared.size() != numberCells) {
-        throw InvalidInputException(ErrorCode::INVALID_INPUT, "Width cells: " + std::to_string(parallelFieldSquared.size()) + " cell samples for " +
-                                    std::to_string(numberCells) + " cells");
+        parallelFieldSquared[cellIndex] = inPhase * inPhase + quadrature * quadrature;
     }
 
     const double skinDepth = std::sqrt(resistivity / (std::numbers::pi * frequency * Constants().vacuumPermeability));
-    const double nu = flat.thickness / skinDepth;
-    double functionF;
-    double functionG;
-    if (nu > 300) {
-        // cosh 2nu overflows beyond nu ~ 355; the ratios are 1 and 0 to double precision long before.
-        functionF = 1;
-        functionG = 0;
-    }
-    else {
+    // The slab functions of a thickness (a cell of a rounded end is thinner than the conductor).
+    const auto slab_functions = [skinDepth](double thickness) {
+        const double nu = thickness / skinDepth;
+        if (nu > 300) {
+            // cosh 2nu overflows beyond nu ~ 355; the ratios are 1 and 0 to double precision long before.
+            return std::pair<double, double>{1.0, 0.0};
+        }
         const double denominator = std::cosh(2 * nu) - std::cos(2 * nu);
-        functionF = (std::sinh(2 * nu) + std::sin(2 * nu)) / denominator;
-        functionG = (std::sinh(nu) * std::cos(nu) + std::cosh(nu) * std::sin(nu)) / denominator;
-    }
+        return std::pair<double, double>{(std::sinh(2 * nu) + std::sin(2 * nu)) / denominator, (std::sinh(nu) * std::cos(nu) + std::cosh(nu) * std::sin(nu)) / denominator};
+    };
+    const auto [functionF, functionG] = slab_functions(flat.thickness);
     const double surfaceResistanceOverTwo = resistivity / skinDepth / 2;  // 1 / (2 sigma delta)
-    const double endTerm = calculate_flat_cell_end_term(nu);
-
     // Per metre of the turn (the caller multiplies by its length): each cell over its own length, as a share of the turn's
     // (FlatTurnCells::cellLengthRatios), and the uniform sheet the skin step books over the conductor's own length
     // (conductorLengthRatio). That sheet is the least the cells can carry: sum_e w_e (L_e / L_t) |K_e|^2 is least for the
@@ -1812,58 +1845,46 @@ double WindingProximityEffectLossesMartinezModel::calculate_flat_cell_losses(dou
         throw InvalidInputException(ErrorCode::INVALID_INPUT, "Width cells: " + std::to_string(flat.cellLengthRatios.size()) + " cell lengths for " +
                                     std::to_string(numberCells) + " cells, conductor length ratio " + std::to_string(flat.conductorLengthRatio));
     }
+    if (flat.cellHeights.size() != numberCells || flat.cellScreened.size() != numberCells) {
+        throw InvalidInputException(ErrorCode::INVALID_INPUT, "Width cells: " + std::to_string(flat.cellHeights.size()) + " cell heights and " +
+                                    std::to_string(flat.cellScreened.size()) + " screening flags for " + std::to_string(numberCells) + " cells");
+    }
     double losses = 0;
     std::complex<double> turnCurrent = 0;
-    // The face-field jump the cells' currents make at each cell (see the comment above the function): K smoothed by the
-    // Poisson kernel of half-width t / 2 over this conductor, averaged over the cell, its weights normalised to 1.
-    std::vector<std::complex<double>> smoothedSheet(numberCells);
-    {
-        const double h = flat.thickness / 2;
-        auto phi = [h](double u) { return u * std::atan(u / h) - h / 2 * std::log(u * u + h * h); };
-        for (size_t c = 0; c < numberCells; ++c) {
-            const double ac = flat.cellCentres[c] - flat.cellWidths[c] / 2;
-            const double bc = flat.cellCentres[c] + flat.cellWidths[c] / 2;
-            double weightSum = 0;
-            std::complex<double> sum = 0;
-            for (size_t e = 0; e < numberCells; ++e) {
-                const double ae = flat.cellCentres[e] - flat.cellWidths[e] / 2;
-                const double be = flat.cellCentres[e] + flat.cellWidths[e] / 2;
-                const double weight = (phi(bc - ae) - phi(ac - ae) - phi(bc - be) + phi(ac - be)) / std::numbers::pi;
-                weightSum += weight;
-                sum += weight * (cellCurrents[e] / flat.cellWidths[e]);
-            }
-            smoothedSheet[c] = sum / weightSum;
-        }
-        // Ampere: the face-field jumps across the width add up to the conductor's net current. Normalising each cell's
-        // weights keeps a uniform current exact but drops the kernel's tails past the conductor's ends, so the sheet
-        // integrated a few percent short of the current where the current crowds to the ends (an ER 25 planar trace at
-        // 6 MHz, nu = 10.6: 1.739 A of 1.774 A), and the loss below then fell under the uniform sheet the skin step books,
-        // to a negative proximity loss. A constant shift restores the net current; it is zero for a uniform current.
-        std::complex<double> sheetCurrent = 0;
-        for (size_t c = 0; c < numberCells; ++c) {
-            sheetCurrent += flat.cellWidths[c] * smoothedSheet[c];
-            turnCurrent += cellCurrents[c];
-        }
-        const std::complex<double> shift = (turnCurrent - sheetCurrent) / flat.width;
-        for (auto& sheet : smoothedSheet) {
-            sheet += shift;
-        }
-    }
     for (size_t cellIndex = 0; cellIndex < numberCells; ++cellIndex) {
         const double cellWidth = flat.cellWidths[cellIndex];
-        const double sheetCurrentSquared = std::norm(cellCurrents[cellIndex] / cellWidth);
-        const double currentTerm = std::norm(smoothedSheet[cellIndex]) * (functionF / 2 + functionG) +
-                                   (sheetCurrentSquared - std::norm(smoothedSheet[cellIndex])) / nu;
-        losses += flat.cellLengthRatios[cellIndex] * cellWidth *
-                  (2 * parallelFieldSquared[cellIndex] * (functionF - 2 * functionG) + currentTerm);
+        turnCurrent += cellCurrents[cellIndex];
+        if (flat.cellScreened[cellIndex]) {
+            // A full-thickness cell: the slab with H along its faces and its own sheet current K.
+            const double sheetCurrentSquared = std::norm(cellCurrents[cellIndex] / cellWidth);
+            const auto [cellF, cellG] = slab_functions(flat.cellHeights[cellIndex]);
+            losses += flat.cellLengthRatios[cellIndex] * cellWidth * (2 * parallelFieldSquared[cellIndex] * (cellF - 2 * cellG) + sheetCurrentSquared * (cellF / 2 + cellG));
+        }
+        else {
+            // An end piece, no wider and (at the faces) no taller than half a skin depth: its current flows uniformly
+            // through it, |I|^2 / (2 sigma w h), here over the common factor 1 / (2 sigma delta).
+            losses += flat.cellLengthRatios[cellIndex] * std::norm(cellCurrents[cellIndex]) * skinDepth / (cellWidth * flat.cellHeights[cellIndex]);
+        }
     }
-    losses += endTerm * flat.thickness * 2 * (flat.cellLengthRatios.front() * parallelFieldSquared.front() + flat.cellLengthRatios.back() * parallelFieldSquared.back());
-    const double uniformSheet = flat.conductorLengthRatio * flat.width * std::norm(turnCurrent / flat.width);
+    if (!(losses >= 0) || !std::isfinite(losses)) {
+        throw CalculationException(ErrorCode::CALCULATION_INVALID_RESULT, "Width cells: the cells book a loss of " + std::to_string(losses * surfaceResistanceOverTwo) + " W/m");
+    }
+    // The skin step books the turn's current spread uniformly over its two wide faces (a 1-D sheet, FERREIRA), so that is
+    // taken off: what remains is the proximity loss. It can be negative (Alf 2026-11-24): where the field is weak, as on
+    // the outer bars of a stack, the current also runs down the end faces, over a perimeter of 2 (W + t) instead of 2 W, and
+    // the turn's whole loss falls below the 1-D sheet (2-D OMFEM, ETD 49 stack, outer bar at 500 kHz: R_ac/R_dc 5.12 against
+    // the sheet's 5.37). The total stays the turn's loss; the sheet over-states its skin share, and this term corrects it.
+    // The skin step books that sheet on the wire's real section (WindingOhmicLosses' DC loss times FERREIRA's factor of the
+    // thickness), so the sheet taken off is as wide as the cells' area over the thickness, not the sharp rectangle's width:
+    // at DC the cells share the current by their area and carry exactly |I|^2 / (2 sigma A), and the sheet then matches it.
+    // With the full width, a rounded wire kept (W t / A - 1) of its sheet loss as proximity at every frequency: 2.7 % of DC
+    // on a 7.10 x 4.50 mm wire with 1 mm edges, R_ac/R_dc 1.044 at 60 Hz against 2-D OMFEM's 1.017 (ABT #2594).
+    if (!(flat.cellArea > 0)) {
+        throw InvalidInputException(ErrorCode::INVALID_INPUT, "Width cells: the turn's cells have no area");
+    }
+    const double uniformSheet = flat.conductorLengthRatio * std::norm(turnCurrent) * flat.thickness / flat.cellArea;
     losses -= uniformSheet * (functionF / 2 + functionG);
     losses *= surfaceResistanceOverTwo;
-    if (!(losses >= -1e-9 * std::abs(surfaceResistanceOverTwo * uniformSheet))) {
-        throw CalculationException(ErrorCode::CALCULATION_INVALID_RESULT, "Width cells: negative proximity loss " + std::to_string(losses) + " W/m");
-    }
     return losses;
 }
 
@@ -1883,7 +1904,10 @@ double WindingProximityEffectLossesMartinezModel::calculate_turn_losses_from_pha
 // (|H|^2 = Re^2 + Im^2), and each low/high-frequency bridge acts on the SUMMED forms. Without
 // quadrature data every quadrature sum is exactly 0: bit-identical to the single-field model.
 double WindingProximityEffectLossesMartinezModel::calculate_turn_losses_impl(const Wire& wire, double frequency, const std::vector<ComplexFieldPoint>& data, const std::vector<ComplexFieldPoint>* quadratureData, double temperature) {
-    if (data.empty()) {
+    // ABT #2604: a turn resolved into width cells is booked from its cells even with no field point: a strip cut into end
+    // pieces from end to end has no samples (its pieces are booked from their own split currents), and returning 0 for it
+    // dropped its whole proximity loss.
+    if (data.empty() && !_flatTurnIndex) {
         return 0;
     }
     auto& resistivityModel = get_cached_resistivity_model();
@@ -2836,7 +2860,31 @@ double WindingProximityEffectLossesWangStackedModel::outline_integral(double A, 
 
 namespace {
 // One flat conductor in its own (wide, stacking) frame, as the CoilMesher places its width samples.
-struct FlatStackTurn { bool flat; bool wideAlongY; double wide; double thin; double alongWide; double alongStack; };
+// frameAngle: the angle of that frame. A toroid lays its turns radially, so each turn's frame is rotated by the turn's
+// rotation (its polar angle), exactly as CoilMesherWangModel::generate_mesh_induced_turn reads it; elsewhere the frame is
+// the axis-aligned one (angle 0). Only conductors in the same frame are parallel strips that can stack or touch.
+struct FlatStackTurn { bool flat; bool wideAlongY; double wide; double thin; double alongWide; double alongStack; double frameAngle; };
+
+// The frame angle of a turn and its centre expressed in that frame (x along the turn's width, y along its height).
+// Throws for a toroid turn without rotation, as the CoilMesher does.
+struct TurnFrame { double angle; double x; double y; };
+TurnFrame turn_frame(const Turn& turn, bool toroidal) {
+    const auto& coordinates = turn.get_coordinates();
+    if (!toroidal) {
+        return {0, coordinates[0], coordinates[1]};
+    }
+    if (!turn.get_rotation()) {
+        throw InvalidInputException(ErrorCode::INVALID_CORE_DATA, "Toroidal cores should have rotation in the turn, even if it is 0");
+    }
+    const double angle = turn.get_rotation().value() / 180 * std::numbers::pi;
+    const double cosine = std::cos(angle);
+    const double sine = std::sin(angle);
+    return {angle, coordinates[0] * cosine + coordinates[1] * sine, -coordinates[0] * sine + coordinates[1] * cosine};
+}
+
+bool same_frame(const FlatStackTurn& a, const FlatStackTurn& b) {
+    return std::abs(a.frameAngle - b.frameAngle) <= 1e-9;
+}
 
 // The stacks of flat conductors: the transitive closure of "same orientation, same wide and thin size, centres within
 // half a width of each other along the wide axis, slit between them (gap along the stacking axis) under half a width".
@@ -2862,7 +2910,7 @@ std::vector<size_t> flat_stack_roots(const std::vector<FlatStackTurn>& flatTurns
         }
         for (size_t j = i + 1; j < numberTurns; ++j) {
             const auto& b = flatTurns[j];
-            if (!b.flat || b.wideAlongY != a.wideAlongY) {
+            if (!b.flat || b.wideAlongY != a.wideAlongY || !same_frame(a, b)) {
                 continue;
             }
             double tolerance = 1e-9 * std::max(a.wide, b.wide);
@@ -2895,10 +2943,11 @@ std::vector<double> WindingProximityEffectLossesWangStackedModel::calculate_perp
     std::vector<double> factors(numberTurns, 1.0);
 
     std::vector<FlatStackTurn> flatTurns(numberTurns);
+    const bool toroidal = coil.resolve_bobbin().get_winding_window_shape() == WindingWindowShape::ROUND;
     for (size_t turnIndex = 0; turnIndex < numberTurns; ++turnIndex) {
         const auto& turn = turns[turnIndex];
         auto wire = coil.resolve_wire(coil.get_winding_index_by_name(turn.get_winding()));
-        FlatStackTurn flatTurn{false, false, 0, 0, 0, 0};
+        FlatStackTurn flatTurn{false, false, 0, 0, 0, 0, 0};
         if (wire.get_type() == WireType::RECTANGULAR || wire.get_type() == WireType::PLANAR || wire.get_type() == WireType::FOIL) {
             flatTurn.flat = true;
             flatTurn.wideAlongY = (wire.get_type() == WireType::FOIL);
@@ -2906,8 +2955,10 @@ std::vector<double> WindingProximityEffectLossesWangStackedModel::calculate_perp
             double height = wire.get_maximum_conducting_height();
             flatTurn.wide = flatTurn.wideAlongY ? height : width;
             flatTurn.thin = flatTurn.wideAlongY ? width : height;
-            flatTurn.alongWide = flatTurn.wideAlongY ? turn.get_coordinates()[1] : turn.get_coordinates()[0];
-            flatTurn.alongStack = flatTurn.wideAlongY ? turn.get_coordinates()[0] : turn.get_coordinates()[1];
+            const auto frame = turn_frame(turn, toroidal);
+            flatTurn.frameAngle = frame.angle;
+            flatTurn.alongWide = flatTurn.wideAlongY ? frame.y : frame.x;
+            flatTurn.alongStack = flatTurn.wideAlongY ? frame.x : frame.y;
         }
         flatTurns[turnIndex] = flatTurn;
     }
@@ -2958,7 +3009,8 @@ std::vector<double> WindingProximityEffectLossesMartinezModel::calculate_stack_s
     const auto turns = coil.get_turns_description().value();
     const size_t numberTurns = turns.size();
     // Each flat turn in its own (wide, normal) frame, as the CoilMesher places its width samples (FOIL wide along y).
-    std::vector<FlatStackTurn> flatTurns(numberTurns, FlatStackTurn{false, false, 0, 0, 0, 0});
+    std::vector<FlatStackTurn> flatTurns(numberTurns, FlatStackTurn{false, false, 0, 0, 0, 0, 0});
+    const bool toroidal = coil.resolve_bobbin().get_winding_window_shape() == WindingWindowShape::ROUND;
     for (size_t turnIndex = 0; turnIndex < numberTurns; ++turnIndex) {
         const auto& turn = turns[turnIndex];
         auto wire = coil.resolve_wire(coil.get_winding_index_by_name(turn.get_winding()));
@@ -2973,7 +3025,7 @@ std::vector<double> WindingProximityEffectLossesMartinezModel::calculate_stack_s
         if (turn.get_coordinates().size() < 2) {
             throw CoilNotProcessedException("Martinez stack sharing: turn " + turn.get_name() + " has no 2D coordinates");
         }
-        FlatStackTurn flatTurn{true, wire.get_type() == WireType::FOIL, 0, 0, 0, 0};
+        FlatStackTurn flatTurn{true, wire.get_type() == WireType::FOIL, 0, 0, 0, 0, 0};
         const double width = wire.get_maximum_conducting_width();
         const double height = wire.get_maximum_conducting_height();
         flatTurn.wide = flatTurn.wideAlongY ? height : width;
@@ -2981,8 +3033,10 @@ std::vector<double> WindingProximityEffectLossesMartinezModel::calculate_stack_s
         if (!(flatTurn.wide > 0) || !(flatTurn.thin > 0)) {
             throw InvalidInputException(ErrorCode::INVALID_WIRE_DATA, "Martinez stack sharing: the wire of turn " + turn.get_name() + " has a zero conducting dimension");
         }
-        flatTurn.alongWide = flatTurn.wideAlongY ? turn.get_coordinates()[1] : turn.get_coordinates()[0];
-        flatTurn.alongStack = flatTurn.wideAlongY ? turn.get_coordinates()[0] : turn.get_coordinates()[1];
+        const auto frame = turn_frame(turn, toroidal);
+        flatTurn.frameAngle = frame.angle;
+        flatTurn.alongWide = flatTurn.wideAlongY ? frame.y : frame.x;
+        flatTurn.alongStack = flatTurn.wideAlongY ? frame.x : frame.y;
         flatTurns[turnIndex] = flatTurn;
     }
 
@@ -3001,7 +3055,9 @@ std::vector<double> WindingProximityEffectLossesMartinezModel::calculate_stack_s
         double coupled = induced.thin * induced.wide;  // the self term, t_k G_kk = t_k W_k
         for (size_t j = 0; j < numberTurns; ++j) {
             const auto& inducing = flatTurns[j];
-            if (j == k || !inducing.flat || inducing.wideAlongY != induced.wideAlongY) {
+            // Strips in different frames (two toroid turns at different polar angles) are not parallel: they neither
+            // stack nor overlap in this model.
+            if (j == k || !inducing.flat || inducing.wideAlongY != induced.wideAlongY || !same_frame(inducing, induced)) {
                 continue;
             }
             const double s = inducing.alongWide - induced.alongWide;

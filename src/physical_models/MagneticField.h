@@ -10,11 +10,14 @@
 #include "support/CoilMesher.h"
 #include <MAS.hpp>
 #include <cmath>
+#include <numbers>
 #include <complex>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <numbers>
 #include <streambuf>
 #include <vector>
@@ -183,6 +186,15 @@ struct FlatTurnCells {
     // Conducting thickness (thin axis) and width (wide axis).
     double thickness = 0;
     double width = 0;
+    // The radius of the conductor's edges (MAS edgeRadius of a rectangular wire; 0 for a sharp-edged conductor). The
+    // end pieces follow the rounded outline: within edgeRadius of an end the conductor is thinner.
+    double edgeRadius = 0;
+    // Per end (start, stop of the wide axis): within gapEndFinePiecesInThicknesses of a gap mouth, so its pieces start at
+    // one edge cell instead of endPieceFirstHeightInEdgeCells.
+    bool startNearGap = false;
+    bool stopNearGap = false;
+    // The conducting area the cells hold (sum of width times height): the cells share the turn's DC resistance by it.
+    double cellArea = 0;
     // The crossing's centre, in the window frame.
     double centreX = 0;
     double centreY = 0;
@@ -190,6 +202,15 @@ struct FlatTurnCells {
     // frame's point turned by -angle) and its width.
     std::vector<double> cellCentres;
     std::vector<double> cellWidths;
+    // Per cell, across the thickness: its centre's offset from the conductor's centre line (along the thin axis, in the
+    // conductor's frame) and its height. A full-thickness cell has offset 0 and height = thickness. The cells near the
+    // conductor's ends no wider than a skin depth are cut into pieces across the thickness (endPieceHeights): there the
+    // current runs down the end face and round its corners, which a full-thickness cell cannot hold (ABT #2528).
+    std::vector<double> cellOffsets;
+    std::vector<double> cellHeights;
+    // Per cell, whether its slab reaction is the face-sheet pair (see calculate_parallel_current_split): true for a
+    // full-thickness cell, false for a piece, whose current and its neighbours' already resolve the thickness.
+    std::vector<bool> cellScreened;
     // Per cell, its own length over the turn's: every loss of the cell (its DC share, its slab and end terms) is booked over
     // its own length, not the turn's (WindingOhmicLosses::calculate_band_length: the cell between the offsets u0 and u1
     // outwards of the turn's centre line, away from its column, is a ring as long as 2 pi (u1 - u0) / ln((L + 2 pi u1) /
@@ -202,8 +223,8 @@ struct FlatTurnCells {
     double conductorLengthRatio = 0;
     // The cuts: the end cells and every cell from the ends inwards are edgeCellWidth wide for endCellCount cells, then
     // each grows by cellGrowth up to maximumCellWidthInThicknesses thicknesses. The innermost remainder joins the last cell
-    // when it is under half of it. Fixed geometry, the same at every harmonic. edgeCellWidth is one thickness, or half a
-    // skin depth at the operating point's fundamental when that is less (ABT #2384, Alf 2026-11-20, "find a converging
+    // when it is under half of it. Fixed geometry, the same at every harmonic of a band. edgeCellWidth is one thickness, or half a
+    // skin depth at its band of harmonics (harmonicBandRatio) when that is less (ABT #2384, Alf 2026-11-20, "find a converging
     // kernel"): the current a field perpendicular to the conductor drives peaks within a skin depth of its ends, and the
     // cells must resolve it. On the multi-window E 42 primary (0.8 mm bars, 3.9 skin depths at 100 kHz) the loss stops
     // moving at a quarter skin depth; half a skin depth is within 3 % of that at about 2.5x the cost of one thickness.
@@ -212,6 +233,16 @@ struct FlatTurnCells {
     // planar adviser candidates 0.08 %. The end cells are the physics (one end cell, or end cells 2t wide, move Sixteen by
     // 11-43 %) and stay as they are.
     static constexpr double cellGrowth = 2.0;
+    // The harmonics are cut in bands (ABT #2594): sorted by frequency, a band takes every harmonic up to this ratio above its
+    // lowest, and its cells are cut for the skin depth at the geometric mean of its lowest and highest harmonic. So a
+    // harmonic's cells follow its own frequency (its edge cell is within 2^(1/8), 9 %, of a quarter of its skin depth),
+    // whatever the operating point's fundamental: an 18 kHz ripple on a 60 Hz line choke was priced on cells cut for 60 Hz
+    // (prox 2.6x the cells cut for 18 kHz on one tone), and a lone harmonic is cut exactly as it was.
+    static constexpr double harmonicBandRatio = std::numbers::sqrt2;
+    // A band of harmonics whose weighed AC loss (squared current times the square root of its cut frequency) is under this
+    // share of the heaviest band's is solved with the band below it, on that band's cut: a band costs one split solve on
+    // its own cells, and on the WASM build (one thread) the bands' solves are most of a line choke's simulation.
+    static constexpr double negligibleBandLossRatio = 1e-2;
     static constexpr double maximumCellWidthInThicknesses = 10;
     // A point's coordinate along the wide axis of the conductor's frame.
     double along(double x, double y) const;
@@ -236,6 +267,27 @@ struct FlatTurnCells {
     static constexpr double faceSheetThicknessInThicknesses = 1.0 / 20;
     // The cell cuts of a conductor of this width and thickness: cell widths in order along the wide axis.
     static std::vector<double> calculate_cell_widths(double width, double thickness, double edgeCellWidth);
+    // The pieces an end cell is cut into across the thickness, from one face to the other: from each face edgeCellWidth,
+    // edgeCellWidth, then each cellGrowth times the last, the same grading as the cells along the width; the middle piece
+    // takes the rest (joined to its neighbour when under half of it). Empty when the thickness is not over two edge cells
+    // (one skin depth at the band): a full-thickness cell then holds the current across it.
+    static std::vector<double> calculate_end_piece_heights(double thickness, double edgeCellWidth);
+    // The cells cut into pieces: from each end inwards, every cell no wider than endPieceWidthInEdgeCells edge cells (one
+    // skin depth at the band), up to the first wider one. Wider cells keep the slab's face profile across their width.
+    static constexpr double endPieceWidthInEdgeCells = 4;
+    // The first piece from each face, in edge cells: two (half a skin depth at the band). Against 2-D OMFEM with the
+    // wires' real rounded edges (51 catalogue designs, 2026-11-25) the winding R_ac/R_dc mean error is 6.2 % with this and
+    // the gap rule below, 6.2 % with first pieces of one edge cell and 6.6 % at an eighth of a skin depth. Timed in-process
+    // against the earlier model at the same load: 2.97x its runtime (median) with this, 4.09x with one edge cell.
+    static constexpr double endPieceFirstHeightInEdgeCells = 2;
+    // An end this many thicknesses from a gap mouth keeps first pieces of one edge cell: the fringing field there needs them.
+    static constexpr double gapEndFinePiecesInThicknesses = 2;
+    // Cuts every end cell of `flat` (its columns already set: cellCentres, cellWidths, cellLengthRatios, all with offset 0
+    // and full height) into its pieces, keeping the column order along the width and the pieces in order across it.
+    static void cut_end_cells_into_pieces(FlatTurnCells& flat, double edgeCellWidth);
+    // The conductor's mean half-thickness over [nearEnd, farEnd], distances from its nearest end, with rounded edges of
+    // radius edgeRadius.
+    static double calculate_mean_half_thickness(double thickness, double edgeRadius, double nearEnd, double farEnd);
     // A gap mouth on its column face, in the window frame: the face's x and the gap's extent y0..y1.
     struct GapMouth {
         double x = 0;
@@ -268,10 +320,22 @@ struct FlatTurnCells {
 struct ParallelCurrentSplit {
     // The model that produced this split (see ParallelCurrentSplitModel).
     ParallelCurrentSplitModel model = ParallelCurrentSplitModel::NEUTRAL_WINDOW_IMPEDANCE;
-    // The flat turns resolved across their width (empty when none is), and per turn its index there.
-    std::vector<FlatTurnCells> flatTurns;
+    // The flat turns resolved across their width, cut once per band of harmonics (empty when no turn is resolved): every
+    // harmonic's cells are cut for its own skin depth (FlatTurnCells::harmonicBandRatio, ABT #2594), and
+    // geometryPerFrequency names the cut each solved frequency was solved on. Every cut resolves the same turns in the same
+    // order, so flatTurnPerTurn and returnFlatTurnPerTurn hold for all of them.
+    std::vector<std::vector<FlatTurnCells>> flatTurnsPerGeometry;
+    std::vector<size_t> geometryPerFrequency;
+    bool has_flat_turns() const { return !flatTurnsPerGeometry.empty(); }
+    // The cut a solved frequency (an index in `frequencies`) was solved on.
+    const std::vector<FlatTurnCells>& flat_turns_at(size_t frequencyIndex) const;
+    // The only cut of a split solved on one; throws when its harmonics were solved on several (restricted_to_geometry).
+    const std::vector<FlatTurnCells>& single_flat_turns() const;
+    // This split with only the harmonics solved on cut `geometry`, which becomes its only cut.
+    ParallelCurrentSplit restricted_to_geometry(size_t geometry) const;
+    // Per turn its index in each cut.
     std::vector<std::optional<size_t>> flatTurnPerTurn;
-    // Per turn, the index in flatTurns of its return crossing's cells (empty when no resolved turn has a return crossing).
+    // Per turn, the index in each cut of its return crossing's cells (empty when no resolved turn has a return crossing).
     std::vector<std::optional<size_t>> returnFlatTurnPerTurn;
     // Per solved frequency, per flat turn, per cell: the cell's current in the field frame (the winding's current
     // direction applied: the current that sources the field, along +z), the field along its faces at its centre from
@@ -310,6 +374,23 @@ struct ParallelCurrentSplit {
 
 class MagneticField {
     private:
+        // ABT #2594: the band of harmonics a split is solved for, and the frequency its flat turns' cells are cut for
+        // (FlatTurnCells::harmonicBandRatio): the harmonics at frequencies in (lowerBound, upperBound].
+        struct FlatCellBand {
+            double cutFrequency;
+            double lowerBound;
+            double upperBound;
+        };
+        static std::optional<ParallelCurrentSplit> calculate_parallel_current_split_in_band(Magnetic magnetic, OperatingPoint operatingPoint, double temperature,
+                                                                                            std::optional<std::vector<int8_t>> customCurrentDirectionPerWinding,
+                                                                                            std::optional<std::vector<bool>> resolveFlatTurnsPerWinding,
+                                                                                            std::optional<ParallelCurrentSplitModel> requestedModel,
+                                                                                            const std::optional<FlatCellBand>& band);
+        // While the field step evaluates one cut of a split cut in bands (calculate_magnetic_field_strength_field): the
+        // whole split and the cut. Only the harmonics solved on that cut are evaluated (those the split did not solve, on
+        // the first cut).
+        const ParallelCurrentSplit* _bandedSplit = nullptr;
+        size_t _bandedGeometry = 0;
     protected:
         MagneticFieldStrengthModels _magneticFieldStrengthModel;
         MagneticFieldStrengthFringingEffectModels _magneticFieldStrengthFringingEffectModel;
@@ -319,8 +400,52 @@ class MagneticField {
         // conductors (losses, the Painter); off for a magnetostatic quantity such as the leakage inductance, defined by
         // the turns' nominal currents alone.
         bool _includeRoundTurnEddyReaction = true;
+        // ABT #2758: return the window's net ampere-turns on its walls. The conductors' image lattice (CENTER mesher,
+        // complete cells) cannot hold a net current: Ampere round the window would need H inside the mu -> inf walls, and
+        // the truncated lattice sums to a spurious field that depends on where the lattice is cut (it is centred on the
+        // window's corner, so a winding driven alone read one self-leakage at the bottom of the window and another at the
+        // top). In the real core the net MMF drops across the gaps and along the ferrite; these are the wall sources
+        // CoilMesher::generate_window_wall_sheets puts there (each gap's share across its mouth, the ferrite's along the
+        // walls), imaged in the conductors' own lattice, so every cell is neutral. Zero net ampere-turns add nothing.
+        // Single rectangular windows only, with any fringing model but a window-boundary one (which already does this).
+        bool _returnNetMmfOnWindowWalls = false;
     public:
+        // The unscreened wall field per unit net ampere-turn at each field point: geometry only, so the excitations of
+        // one leakage matrix share it (each would otherwise sum the thousands of imaged wall pieces at every point
+        // again). It is valid for the wall sheets it was built from: a solve whose sheets differ in any bit clears it.
+        // The wall field of one set of sheets, split for speed: the sheets near the window (on its walls and just
+        // across them) are evaluated at each point through a multipole tree (exact sheets wherever the point is close);
+        // the field of the far images (thousands of pieces) is smooth in the window, so it is evaluated once at a tensor
+        // grid of Chebyshev points over the window and interpolated (degree per axis set by the nearest far source, for
+        // an interpolation error below 1e-10 of a source's field). Against the exact sum of every piece the inductance
+        // matrix moves by under 1e-8.
+        struct WindowWallField {
+            std::vector<WindowWallSheet> sheets;
+            // The near sheets in a binary tree of boxes: a point far enough from a box takes the box's multipole
+            // expansion, a point close to it opens the box, down to a few sheets summed exactly. nearTree[0] is the
+            // root; empty when no sheet is near.
+            struct NearTreeNode {
+                double centreX = 0, centreY = 0, radius = 0;
+                std::vector<std::complex<double>> moments;
+                int low = -1, high = -1;
+                std::vector<WindowWallSheet> sheets;  // leaves only
+            };
+            std::vector<NearTreeNode> nearTree;
+            double x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+            std::vector<double> nodeX, nodeY;
+            std::vector<double> farFieldX, farFieldY;  // [i * nodeY.size() + j] at (nodeX[i], nodeY[j])
+        };
+        struct WindowWallFieldCache {
+            std::mutex mutex;
+            std::shared_ptr<const WindowWallField> field;
+            std::map<std::pair<double, double>, std::pair<double, double>> fieldPerPoint;
+        };
+    private:
+        std::shared_ptr<WindowWallFieldCache> _windowWallFieldCache;
+    public:
+        void set_window_wall_field_cache(std::shared_ptr<WindowWallFieldCache> cache) { _windowWallFieldCache = std::move(cache); }
         void set_include_round_turn_eddy_reaction(bool value) { _includeRoundTurnEddyReaction = value; }
+        void set_return_net_mmf_on_window_walls(bool value) { _returnNetMmfOnWindowWalls = value; }
         std::vector<Wire> _wirePerWinding;
         std::vector<double> _wireMaxOuterWidth;  // Precomputed for performance
         std::vector<double> _wireMaxOuterHeight; // Precomputed for performance

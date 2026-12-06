@@ -84,7 +84,7 @@ OperatingPointExcitation sinusoidal_flux_excitation(double frequency, double pea
 }  // namespace
 
 // Alf, 2026-10-25: user and MAS data extrapolate with a warning by default; advisers never (barrier).
-TEST_CASE("Material data extrapolation is on by default and reset() turns it back on", "[material-extrapolation][settings]") {
+TEST_CASE("Material data extrapolation is on by default and reset() turns it back on", "[material-extrapolation][settings]" "[smoke-test]") {
     settings.reset();
     CHECK(settings.get_allow_material_data_extrapolation());
     settings.set_allow_material_data_extrapolation(false);
@@ -209,7 +209,7 @@ TEST_CASE("Steinmetz in a gap between ranges: off throws, on uses the nearest ra
     settings.reset();
 }
 
-TEST_CASE("Core losses above the Curie temperature: off throws, on evaluates and warns", "[material-extrapolation][core-losses]") {
+TEST_CASE("Core losses above the Curie temperature: off throws, on evaluates and warns", "[material-extrapolation][core-losses]" "[smoke-test]") {
     settings.reset();
     clear_databases();
     CollectorGuard collector;
@@ -240,7 +240,7 @@ TEST_CASE("Core losses above the Curie temperature: off throws, on evaluates and
     settings.reset();
 }
 
-TEST_CASE("Frequency from core losses sweeps outside the span only with the flag on", "[material-extrapolation][core-losses]") {
+TEST_CASE("Frequency from core losses sweeps outside the span only with the flag on", "[material-extrapolation][core-losses]" "[smoke-test]") {
     settings.reset();
     clear_databases();
     CollectorGuard collector;
@@ -378,7 +378,7 @@ static void check_adviser_keeps_loss_temperature_loop(const std::string& adviser
     CHECK_FALSE(settings.get_simulator_loss_temperature_loop());
 }
 
-TEST_CASE("Advisers keep the loss-temperature loop, whatever simulatorLossTemperatureLoop says", "[adviser-barrier][abt-2003]") {
+TEST_CASE("Advisers keep the loss-temperature loop, whatever simulatorLossTemperatureLoop says", "[adviser-barrier][abt-2003]" "[smoke-test]") {
     settings.reset();
     REQUIRE(MaterialDataExtrapolationBarrier::active_count() == 0);
     struct Restore {
@@ -521,7 +521,7 @@ TEST_CASE("A MAS below its material's fitted span extrapolates by default with o
 // ABT #2235 (Alf, 2026-11-02: "make sure that all material admit extrapolation when the proper flag is set, not
 // just throw"). Complex permeability of a material the estimator refuses (here an iron powder): outside its table
 // there is no estimate, so off it throws; on, each part is held at its nearest tabulated value, with a WARNING.
-TEST_CASE("Complex permeability the estimator refuses: off throws, on holds the nearest tabulated value and warns", "[material-extrapolation][complex-permeability]") {
+TEST_CASE("Complex permeability the estimator refuses: off throws, on holds the nearest tabulated value and warns", "[material-extrapolation][complex-permeability]" "[smoke-test]") {
     settings.reset();
     clear_databases();
     CollectorGuard collector;
@@ -699,18 +699,20 @@ TEST_CASE("Saturation flux density outside its temperatures: both flags extrapol
         double above = 0, below = 0;
         CHECK_NOTHROW(above = Core::get_magnetic_flux_density_saturation(material, 150, false));
         CHECK_NOTHROW(below = Core::get_magnetic_flux_density_saturation(material, -40, false));
-        CHECK(above == Catch::Approx(0.5 - 125 * 0.1 / 75));
+        // ABT #2885 (Alf, 2026-12-03): above its last point (0.4 T at 100 C) it falls to zero at 3C95's Curie
+        // temperature, 244 C, with the mean-field square-root law, without a warning.
+        CHECK(above == Catch::Approx(0.4 * std::sqrt((244 - 150) / (244 - 100.0))));
         CHECK(below == Catch::Approx(0.5 + 65 * 0.1 / 75));
         auto records = extrapolation_records(Logger::getInstance().drainCollected());
-        REQUIRE(records.size() == 1);  // one material and quantity: the two asks merge into one record
+        REQUIRE(records.size() == 1);  // the ask below the data; the one above runs to Curie and is not extrapolation
         CHECK(records[0].level == LogLevel::WARNING);
         CHECK_THAT(records[0].message, Catch::Matchers::ContainsSubstring("3C95 with a two-point saturation table") &&
                                        Catch::Matchers::ContainsSubstring("saturation flux density") &&
                                        Catch::Matchers::ContainsSubstring("from 25 C to 100 C"));
-        // 0.5 T - 475 C * 0.1 T / 75 C = -0.133 T at 500 C: unphysical, refused whatever the flag.
+        // 500 C is above Curie (ABT #2885: there it has no saturation flux density), refused whatever the flag.
         CHECK(thrown_code([&] { Core::get_magnetic_flux_density_saturation(material, 500, false); }) == ErrorCode::MATERIAL_INVALID_PROPERTY);
         CHECK_THAT(thrown_message([&] { Core::get_magnetic_flux_density_saturation(material, 500, false); }),
-                   Catch::Matchers::ContainsSubstring("is unphysical"));
+                   Catch::Matchers::ContainsSubstring("Curie temperature"));
     }
     settings.reset();
 }
@@ -969,7 +971,7 @@ TEST_CASE("One-point loss factor: used at every frequency, warns outside its poi
 // ABT #2410 (Alf, 2026-11-15): one calculation reports a material used outside its data ONCE per material and
 // quantity, with the extremes asked. The web's Engine log showed "Material A043: its loss factor is tabulated from
 // 1 kHz to 1.66 MHz ... (x4128)": one record per harmonic per thermal iteration of one simulation.
-TEST_CASE("Inside one calculation a material-data notice is logged once per material and quantity, with the extremes asked", "[material-extrapolation][loss-factor][logger][log-once]") {
+TEST_CASE("Inside one calculation a material-data notice is logged once per material and quantity, with the extremes asked", "[material-extrapolation][loss-factor][logger][log-once]" "[smoke-test]") {
     settings.reset();
     clear_databases();
     settings.set_allow_material_data_extrapolation(true);

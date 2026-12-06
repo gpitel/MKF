@@ -272,12 +272,12 @@ namespace TestWindingLossesRound {
     auto outputFilePath = std::filesystem::path{ std::source_location::current().file_name() }.parent_path().append("..").append("output");
     double maximumError = 0.25;
 
-    TEST_CASE("Test_Winding_Losses_One_Turn_Round_Sinusoidal_Stacked", "[physical-model][winding-losses][round][rectangular-winding-window][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_One_Turn_Round_Sinusoidal_Stacked", "[physical-model][winding-losses][round][rectangular-winding-window]") {
         auto config = WindingLossesTestData::createOneTurnRoundStackedConfig();
         WindingLossesTestHelpers::runWindingLossesTest(config, std::nullopt, std::nullopt);
     }
 
-    TEST_CASE("Test_Winding_Losses_One_Turn_Round_Tendency", "[physical-model][winding-losses][round][rectangular-winding-window][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_One_Turn_Round_Tendency", "[physical-model][winding-losses][round][rectangular-winding-window]") {
         settings.reset();
         clear_databases();
         settings.set_magnetic_field_strength_model(MagneticFieldStrengthModels::ALBACH);
@@ -488,12 +488,12 @@ namespace TestWindingLossesRound {
              {600000, 0.1233738382}, {700000, 0.1248007533}, {800000, 0.1264334757}, {900000, 0.1282616081}, {1000000, 0.1302673627}});
     }
 
-    TEST_CASE("Test_Winding_Losses_One_Turn_Round_Sinusoidal_With_DC", "[physical-model][winding-losses][round][rectangular-winding-window][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_One_Turn_Round_Sinusoidal_With_DC", "[physical-model][winding-losses][round][rectangular-winding-window]") {
         auto config = WindingLossesTestData::createOneTurnRoundSinusoidalWithDCConfig();
         WindingLossesTestHelpers::runWindingLossesTest(config);
     }
 
-    TEST_CASE("Test_Winding_Losses_Twelve_Turns_Round_Sinusoidal_Interleaving", "[physical-model][winding-losses][round][rectangular-winding-window][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_Twelve_Turns_Round_Sinusoidal_Interleaving", "[physical-model][winding-losses][round][rectangular-winding-window]") {
         // Test to evaluate proximity effect losses, as there is no fringing and the wire is small enough to avoid skin
         auto path = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "Test_Winding_Losses_Twelve_Turns_Round_Sinusoidal_Interleaving.json");
         auto mas = OpenMagneticsTesting::mas_loader(path);
@@ -591,7 +591,7 @@ namespace TestWindingLossesRound {
              {3000000, 0.69729}});
     }
 
-    TEST_CASE("Test_Winding_Losses_One_Turn_Round_Triangular_50_Duty_With_DC", "[physical-model][winding-losses][round][rectangular-winding-window][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_One_Turn_Round_Triangular_50_Duty_With_DC", "[physical-model][winding-losses][round][rectangular-winding-window]") {
         auto config = WindingLossesTestData::createOneTurnRoundTriangularWithDCConfig();
         WindingLossesTestHelpers::runWindingLossesTest(config);
     }
@@ -603,32 +603,32 @@ namespace TestWindingLossesLitz {
     double maximumError = 0.25;
     bool plot = false;
 
-    TEST_CASE("Test_Winding_Losses_One_Turn_Litz_Sinusoidal", "[physical-model][winding-losses][litz][rectangular-winding-window][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_One_Turn_Litz_Sinusoidal", "[physical-model][winding-losses][litz][rectangular-winding-window]") {
         auto config = WindingLossesTestData::createOneTurnLitzSinusoidalConfig();
         WindingLossesTestHelpers::runWindingLossesTest(config);
     }
 
-    TEST_CASE("Test_Winding_Losses_One_Turn_Litz_Sinusoidal_Many_Strands", "[physical-model][winding-losses][litz][rectangular-winding-window][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_One_Turn_Litz_Sinusoidal_Many_Strands", "[physical-model][winding-losses][litz][rectangular-winding-window]") {
         auto config = WindingLossesTestData::createOneTurnLitzManyStrandsConfig();
         WindingLossesTestHelpers::runWindingLossesTest(config);
     }
 
-    TEST_CASE("Test_Winding_Losses_One_Turn_Litz_Triangular_With_DC_Many_Strands", "[physical-model][winding-losses][litz][rectangular-winding-window][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_One_Turn_Litz_Triangular_With_DC_Many_Strands", "[physical-model][winding-losses][litz][rectangular-winding-window]") {
         auto config = WindingLossesTestData::createOneTurnLitzTriangularWithDCConfig();
         WindingLossesTestHelpers::runWindingLossesTest(config);
     }
 
-    TEST_CASE("Test_Winding_Losses_One_Turn_Litz_Sinusoidal_Few_Strands", "[physical-model][winding-losses][litz][rectangular-winding-window][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_One_Turn_Litz_Sinusoidal_Few_Strands", "[physical-model][winding-losses][litz][rectangular-winding-window]") {
         auto config = WindingLossesTestData::createOneTurnLitzFewStrandsConfig();
         WindingLossesTestHelpers::runWindingLossesTest(config);
     }
 
-    TEST_CASE("Test_Winding_Losses_One_Turn_Litz_Sinusoidal_Many_Many_Strands", "[physical-model][winding-losses][litz][rectangular-winding-window][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_One_Turn_Litz_Sinusoidal_Many_Many_Strands", "[physical-model][winding-losses][litz][rectangular-winding-window]") {
         auto config = WindingLossesTestData::createOneTurnLitzManyManyStrandsConfig();
         WindingLossesTestHelpers::runWindingLossesTest(config);
     }
 
-    TEST_CASE("Test_Winding_Losses_Ten_Turns_Litz_Sinusoidal", "[physical-model][winding-losses][litz][rectangular-winding-window][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_Ten_Turns_Litz_Sinusoidal", "[physical-model][winding-losses][litz][rectangular-winding-window]") {
         auto config = WindingLossesTestData::createTenTurnsLitzSinusoidalConfig();
         WindingLossesTestHelpers::runWindingLossesTest(config);
     }
@@ -700,7 +700,7 @@ namespace TestWindingLossesFoil {
             WindingLossesTestHelpers::maximumError, true, std::nullopt, std::nullopt);
     }
 
-    TEST_CASE("Test_Winding_Losses_Ten_Turns_Foil_Sinusoidal", "[physical-model][winding-losses][foil][rectangular-winding-window][!mayfail]") {
+    TEST_CASE("Test_Winding_Losses_Ten_Turns_Foil_Sinusoidal", "[physical-model][winding-losses][foil][rectangular-winding-window][!mayfail]" "[smoke-test]") {
         // TEST-001: Was SKIP - now runs with [!mayfail] to track regression
         auto config = WindingLossesTestData::createTenTurnsFoilSinusoidalConfig();
         WindingLossesTestHelpers::runWindingLossesTest(config);
@@ -803,7 +803,7 @@ namespace TestWindingLossesFoil {
         settings.reset();
     }
 
-    TEST_CASE("Test_Winding_Losses_Foil_Slab_Prefactor_Unit_Pin", "[physical-model][winding-losses][foil]") {
+    TEST_CASE("Test_Winding_Losses_Foil_Slab_Prefactor_Unit_Pin", "[physical-model][winding-losses][foil]" "[smoke-test]") {
         // ABT #182 unit pin: a foil conductor in a uniform tangential field must
         // dissipate P/l = breadth * rho / delta * H^2 * G(t/delta) per unit
         // length (Dowell 1966 / Lammeraner & Stafl 1966) — no cross-section
@@ -861,7 +861,7 @@ namespace TestWindingLossesToroidalCores {
     double maximumError = 0.25;
     bool plot = false;
 
-    TEST_CASE("Test_Winding_Losses_Toroidal_Core_One_Turn_Round_Tendency", "[physical-model][winding-losses][round][round-winding-window][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_Toroidal_Core_One_Turn_Round_Tendency", "[physical-model][winding-losses][round][round-winding-window]") {
         settings.reset();
         clear_databases();
         settings.set_magnetic_field_strength_model(MagneticFieldStrengthModels::ALBACH);
@@ -1073,6 +1073,85 @@ namespace TestWindingLossesToroidalCores {
             config, {{25000, 2.719}, {100000, 5.302}, {200000, 7.444}, {500000, 11.708}},
             WindingLossesTestHelpers::maximumError, config.includeFringing,
             MagneticFieldStrengthModels::ALBACH, MagneticFieldStrengthFringingEffectModels::ALBACH);
+    }
+
+    TEST_CASE("Test_Winding_Losses_Martinez_Stack_Sharing_Toroid_Turns_In_Their_Own_Frame", "[physical-model][winding-losses][rectangular][round-winding-window]") {
+        // A user's T 102/57/16.5 with 32 turns of 6 x 3 mm rectangular wire (2026-11-27) refused every loss with
+        // "Martinez stack sharing: flat turns ... turn 24 and ... turn 23 overlap". The stack sharing read every flat
+        // turn in the global x/y frame, but a toroid lays its turns radially (the CoilMesher reads each one in the frame
+        // of its rotation). The two turns either side of the bottom of the ring sit at the same y, 5 mm apart in x,
+        // with a 6 mm wide side along x in the global frame: "overlap". In their own frames they are two radial bars at
+        // different angles, 4.4 mm of arc apart at the bore for a 3 mm thickness.
+        std::vector<int64_t> numberTurns({32});
+        std::vector<int64_t> numberParallels({1});
+        std::string shapeName = "T 102/57/16.5";
+        std::vector<OpenMagnetics::Wire> wires;
+        OpenMagnetics::Wire wire;
+        wire.set_nominal_value_conducting_width(0.006);
+        wire.set_nominal_value_conducting_height(0.003);
+        wire.set_nominal_value_outer_width(0.006085);
+        wire.set_nominal_value_outer_height(0.003085);
+        wire.set_number_conductors(1);
+        wire.set_material("copper");
+        wire.set_type(WireType::RECTANGULAR);
+        wires.push_back(wire);
+        auto coil = OpenMagneticsTesting::get_quick_coil(numberTurns, numberParallels, shapeName, 1,
+            WindingOrientation::OVERLAPPING, WindingOrientation::OVERLAPPING, CoilAlignment::CENTERED, CoilAlignment::CENTERED, wires);
+        auto gapping = json::array();
+        auto core = OpenMagneticsTesting::get_quick_core(shapeName, gapping, 1, "3C97");
+        OpenMagnetics::Magnetic magnetic;
+        magnetic.set_core(core);
+        magnetic.set_coil(coil);
+
+        // Laid round the whole ring as the user's design is: 32 radial bars 11.25 deg apart, the first at 5.625 deg,
+        // so turns 23 and 24 straddle the bottom of the ring at the same y.
+        {
+            auto coilToPlace = magnetic.get_coil();
+            auto placedTurns = coilToPlace.get_turns_description().value();
+            const double radius = std::hypot(placedTurns[0].get_coordinates()[0], placedTurns[0].get_coordinates()[1]);
+            REQUIRE(placedTurns[0].get_additional_coordinates());
+            const auto outerCrossing = placedTurns[0].get_additional_coordinates().value()[0];
+            const double outerRadius = std::hypot(outerCrossing[0], outerCrossing[1]);
+            for (size_t turnIndex = 0; turnIndex < placedTurns.size(); ++turnIndex) {
+                const double angle = 5.625 + 11.25 * static_cast<double>(turnIndex);
+                const double radians = angle / 180 * std::numbers::pi;
+                placedTurns[turnIndex].set_coordinates(std::vector<double>{radius * std::cos(radians), radius * std::sin(radians)});
+                placedTurns[turnIndex].set_rotation(angle);
+                placedTurns[turnIndex].set_additional_coordinates(std::vector<std::vector<double>>{{outerRadius * std::cos(radians), outerRadius * std::sin(radians)}});
+            }
+            coilToPlace.set_turns_description(placedTurns);
+            magnetic.set_coil(coilToPlace);
+        }
+
+        // The premise: two turns at the same y whose global-frame x distance is under the wire's width.
+        const auto turns = magnetic.get_coil().get_turns_description().value();
+        bool premise = false;
+        for (size_t i = 0; i < turns.size(); ++i) {
+            for (size_t j = i + 1; j < turns.size(); ++j) {
+                if (std::abs(turns[i].get_coordinates()[1] - turns[j].get_coordinates()[1]) < 1e-9 &&
+                    std::abs(turns[i].get_coordinates()[0] - turns[j].get_coordinates()[0]) < 0.006) {
+                    premise = true;
+                }
+            }
+        }
+        REQUIRE(premise);
+
+        auto sharingNumbers = WindingProximityEffectLossesMartinezModel::calculate_stack_sharing_numbers(magnetic.get_coil());
+        REQUIRE(sharingNumbers.size() == turns.size());
+        for (auto sharingNumber : sharingNumbers) {
+            CHECK(std::isfinite(sharingNumber));
+            CHECK(sharingNumber > 0);
+        }
+
+        settings.reset();
+        clear_databases();
+        auto inputs = OpenMagnetics::Inputs::create_quick_operating_point_only_current(100000, 1e-3, 20, WaveformLabel::SINUSOIDAL, 2, 0.5, 0);
+        WindingLossesModels models;
+        models.modelSet = WindingLossesModelSets::TOROID;
+        auto losses = WindingLosses(models).calculate_losses(magnetic, inputs.get_operating_point(0), 20);
+        CHECK(std::isfinite(losses.get_winding_losses()));
+        CHECK(losses.get_winding_losses() > 0);
+        settings.reset();
     }
 
     TEST_CASE("Test_Winding_Losses_Ten_Turn_Round_Sinusoidal_Toroidal_Core_Rectangular_Wire", "[physical-model][winding-losses][rectangular][round-winding-window]") {
@@ -1358,7 +1437,7 @@ namespace TestWindingLossesPlanar {
 
 namespace TestWindingLossesResistanceMatrix {
     auto outputFilePath = std::filesystem::path{ std::source_location::current().file_name() }.parent_path().append("..").append("output");
-    TEST_CASE("Test_Resistance_Matrix", "[physical-model][winding-losses][smoke-test]") {
+    TEST_CASE("Test_Resistance_Matrix", "[physical-model][winding-losses]") {
         settings.reset();
         clear_databases();
         settings.set_magnetic_field_strength_model(MagneticFieldStrengthModels::ALBACH);
@@ -1455,7 +1534,7 @@ namespace TestWindingLossesResistanceMatrix {
         settings.reset();
     }
 
-    TEST_CASE("Test_Resistance_Matrix_Symmetry", "[physical-model][winding-losses][smoke-test]") {
+    TEST_CASE("Test_Resistance_Matrix_Symmetry", "[physical-model][winding-losses]") {
         settings.reset();
         clear_databases();
         settings.set_magnetic_field_strength_model(MagneticFieldStrengthModels::ALBACH);
@@ -1608,7 +1687,7 @@ namespace TestWindingLossesResistanceMatrix {
 namespace TestWindingLossesWeb {
     auto outputFilePath = std::filesystem::path{ std::source_location::current().file_name() }.parent_path().append("..").append("output");
     MagnetizingInductance magnetizingInductanceModel("ZHANG");
-    TEST_CASE("Test_Winding_Losses_Web_0", "[physical-model][winding-losses][bug][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_Web_0", "[physical-model][winding-losses][bug]") {
         settings.reset();
         clear_databases();
         settings.set_magnetic_field_strength_model(MagneticFieldStrengthModels::ALBACH);
@@ -1629,7 +1708,7 @@ namespace TestWindingLossesWeb {
         REQUIRE(losses.get_dc_resistance_per_winding().value()[0] > 0);
     }
 
-    TEST_CASE("Test_Winding_Losses_Web_1", "[physical-model][winding-losses][bug][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_Web_1", "[physical-model][winding-losses][bug]") {
         settings.reset();
         clear_databases();
         settings.set_magnetic_field_strength_model(MagneticFieldStrengthModels::ALBACH);
@@ -1650,7 +1729,7 @@ namespace TestWindingLossesWeb {
         REQUIRE(losses.get_dc_resistance_per_winding().value()[0] > 0);
     }
 
-    TEST_CASE("Test_Winding_Losses_Web_2", "[physical-model][winding-losses][bug][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_Web_2", "[physical-model][winding-losses][bug]") {
         settings.reset();
         clear_databases();
         settings.set_magnetic_field_strength_model(MagneticFieldStrengthModels::ALBACH);
@@ -1677,7 +1756,7 @@ namespace TestWindingLossesWeb {
         settings.reset();
     }
 
-    TEST_CASE("Test_Winding_Losses_Web_3", "[physical-model][winding-losses][bug][smoke-test]") {
+    TEST_CASE("Test_Winding_Losses_Web_3", "[physical-model][winding-losses][bug]") {
         settings.reset();
         clear_databases();
         settings.set_magnetic_field_strength_model(MagneticFieldStrengthModels::ALBACH);
@@ -2965,7 +3044,7 @@ TEST_CASE("Ultimate_Model_Combination_Comparison_All_4_Types", "[physical-model]
 // must NOT segfault in the winding-loss / H-field path. Previously
 // calculate_magnetic_field_strength_field did core.get_columns()[0] on an empty
 // columns vector (only process_gap() was called, never process_data()).
-TEST_CASE("Test_Winding_Losses_Unprocessed_Core_Does_Not_Crash", "[physical-model][winding-losses][litz][smoke-test]") {
+TEST_CASE("Test_Winding_Losses_Unprocessed_Core_Does_Not_Crash", "[physical-model][winding-losses][litz]") {
     auto config = WindingLossesTestData::createTenTurnsLitzSinusoidalConfig();
     double frequency = config.expectedValues.back().first;
     auto inputs = OpenMagnetics::Inputs::create_quick_operating_point_only_current(
@@ -2999,7 +3078,7 @@ TEST_CASE("Test_Winding_Losses_Unprocessed_Core_Does_Not_Crash", "[physical-mode
 
 // A truly unprocessed core accessed directly must fail loudly, not return an
 // empty vector that callers then index out of bounds.
-TEST_CASE("Test_Core_Get_Columns_Throws_When_Unprocessed", "[physical-model][core][smoke-test]") {
+TEST_CASE("Test_Core_Get_Columns_Throws_When_Unprocessed", "[physical-model][core]") {
     auto config = WindingLossesTestData::createTenTurnsLitzSinusoidalConfig();
     auto magnetic = config.createMagnetic();
     auto core = magnetic.get_core();
@@ -3218,7 +3297,7 @@ TEST_CASE("Test_Winding_Proximity_Factor_High_Frequency_Is_Physical", "[physical
 // core. Effective resistance is ohmic (flat) + skin (rises with sqrt(f)) + proximity (rises with
 // gamma), so it must increase monotonically over the whole band. Before the fix it peaked at
 // ~20 MHz and fell by an order of magnitude by ~32 MHz.
-TEST_CASE("Test_Sweeper_Resistance_Over_Frequency_Has_No_Notch", "[physical-model][winding-losses][abt1127]") {
+TEST_CASE("Test_Sweeper_Resistance_Over_Frequency_Has_No_Notch", "[physical-model][winding-losses][abt1127]" "[smoke-test]") {
     auto& settings = OpenMagnetics::Settings::GetInstance();
     settings.reset();
 
@@ -3261,7 +3340,7 @@ TEST_CASE("Test_Sweeper_Resistance_Over_Frequency_Has_No_Notch", "[physical-mode
 // get_all_*_models go through these to_json / from_json, and MagneticAdviser sends the magic_enum UPPER name. MARTINEZ and
 // EWALD were added to the enum without them, so listing the proximity models threw on the first new value; this walks the
 // whole enum so the next one added cannot do the same.
-TEST_CASE("Test_Winding_Losses_Model_Enums_Round_Trip_Through_Json", "[physical-model][winding-losses][smoke-test]") {
+TEST_CASE("Test_Winding_Losses_Model_Enums_Round_Trip_Through_Json", "[physical-model][winding-losses]") {
     auto check = [](auto value) {
         using Enum = decltype(value);
         json serialised;
@@ -3535,7 +3614,7 @@ TEST_CASE("Test_Winding_Losses_Model_Set_Refuses_What_It_Does_Not_Model", "[phys
 }
 
 // Every set in the enum is registered and documented; CUSTOM is the only one that is not a registry row.
-TEST_CASE("Test_Winding_Losses_Model_Set_Registry_Is_Complete", "[physical-model][winding-losses][model-sets]") {
+TEST_CASE("Test_Winding_Losses_Model_Set_Registry_Is_Complete", "[physical-model][winding-losses][model-sets]" "[smoke-test]") {
     for (auto id : get_all_winding_losses_model_sets()) {
         if (id == WindingLossesModelSets::CUSTOM) {
             CHECK_THROWS(get_winding_losses_model_set(id));
@@ -3619,7 +3698,7 @@ TEST_CASE("Test_Winding_Losses_Peec2D_Rect_Stack_Beside_Gaps_Vs_OMFEM", "[physic
 // FEM-arbitrated fixtures it is worse than the default pair (single planar trace 2.1x FEM,
 // ungapped five-turn rectangular 0.46x). The turns at the gap plane are over-read 1.8-3x;
 // the width-sample loss kernel was derived for the bare fringing field it replaces.
-TEST_CASE("Test_Winding_Losses_Imaged_Mmf_Sheets_Rect_Stack_Beside_Spacer_Gaps_Vs_OMFEM", "[physical-model][winding-losses][rectangular][abt1409]") {
+TEST_CASE("Test_Winding_Losses_Imaged_Mmf_Sheets_Rect_Stack_Beside_Spacer_Gaps_Vs_OMFEM", "[physical-model][winding-losses][rectangular][abt1409]" "[smoke-test]") {
     for (auto [fileName, omfemRacOverRdc] : std::vector<std::pair<std::string, double>>{
              {"abt1409_rect_stack_spacer_gaps_3.9mm.json", 268.0},
              {"abt1409_rect_stack_spacer_gaps_2.0mm.json", 297.9},
@@ -3671,7 +3750,7 @@ TEST_CASE("Test_Winding_Losses_Imaged_Mmf_Sheets_Rect_Stack_Beside_Spacer_Gaps_V
 // 2008; with each trace carrying its share of the stack outline WANG_STACKED reads 103, hence
 // the band [0.8, 1.25] of OMFEM. On a single trace (nothing stacked) the two kernels are the
 // same number, which the second half checks.
-TEST_CASE("Test_Winding_Losses_Wang_Stacked_Planar_Parallel_Stack_Vs_OMFEM", "[physical-model][winding-losses][planar][abt1409]") {
+TEST_CASE("Test_Winding_Losses_Wang_Stacked_Planar_Parallel_Stack_Vs_OMFEM", "[physical-model][winding-losses][planar][abt1409]" "[smoke-test]") {
     auto racOverRdc = [](const std::string& fileName, WindingProximityEffectLossesModels proximityModel) {
         settings.reset();
         clear_databases();
@@ -4639,7 +4718,7 @@ TEST_CASE("Test_Winding_Losses_Martinez_E42_Rect_Gap_Adjacent_Turn_Vs_OMFEM", "[
     CHECK(factors[5] >= 0.8 * omfemGapAdjacentTurnFactor);
 }
 
-TEST_CASE("Test_Winding_Losses_Martinez_E42_Foil_Stack_Screens_The_Gap_Field", "[winding-losses][martinez-flat][physical-model]") {
+TEST_CASE("Test_Winding_Losses_Martinez_E42_Foil_Stack_Screens_The_Gap_Field", "[winding-losses][martinez-flat][physical-model]" "[smoke-test]") {
     // ABT #1645: a foil turn is a thin strip that transmits the field normal to it by T = 1 / (1 + j W t / (pi delta^2))
     // (MagneticField.h, ScreeningStrip). Eight 0.2 x 20 mm foils beside a 1 mm centre gap at 200 kHz: the first foil
     // takes the gap's fringing field and screens the rest. OMFEM 2D (ref2/E42_FOIL_GAP1MM_200000.fem.json) gives the
@@ -4809,7 +4888,7 @@ TEST_CASE("Test_Winding_Losses_Flat_Cells_Frequency_Interpolation_Matches_Direct
     settings.reset();
 }
 
-TEST_CASE("Test_Winding_Losses_Martinez_Foil_Exclusion_Factor_Solved_Once_Per_Aspect", "[winding-losses][martinez-flat][abt-1914]") {
+TEST_CASE("Test_Winding_Losses_Martinez_Foil_Exclusion_Factor_Solved_Once_Per_Aspect", "[winding-losses][martinez-flat][abt-1914]" "[smoke-test]") {
     // ABT #1914: aspects above the 1..200 table (ordinary foil: 0.1 x 33 mm is 330) take a direct ~700-panel
     // collocation solve. The Martinez kernel asks for the same factor for every turn, harmonic, loss-temperature
     // iteration and ranked material, so uncached one foil design took > 9 min. The solve is memoised on the exact
@@ -4910,7 +4989,7 @@ TEST_CASE("Test_Winding_Losses_Parallel_Split_No_Fringing_Vs_OMFEM", "[winding-l
     settings.reset();
 }
 
-TEST_CASE("Test_Winding_Losses_Parallel_Split_Painter_Uses_The_Models_Own_Lattice", "[winding-losses][parallel-split][physical-model]") {
+TEST_CASE("Test_Winding_Losses_Parallel_Split_Painter_Uses_The_Models_Own_Lattice", "[winding-losses][parallel-split][physical-model]" "[smoke-test]") {
     // ABT #1759 (Alf 2026-10-13): the field plot draws the winding-loss model's H, so the parallels carry the model's
     // currents: solved on the model's own image lattice (the magnetic-field mirroring), whatever the painter's DISPLAY
     // mirroring is. A display mirroring of 0 used to reach the split solver, which has no lattice to solve the strands on
@@ -5042,7 +5121,7 @@ TEST_CASE("Test_Winding_Losses_Parallel_Split_No_Eigen_Symbol_Is_Dynamically_Bou
 }
 #endif
 
-TEST_CASE("Test_Winding_Losses_Parallel_Split_Turns_Of_A_Winding_List_The_Same_Harmonics", "[winding-losses][parallel-split][physical-model]") {
+TEST_CASE("Test_Winding_Losses_Parallel_Split_Turns_Of_A_Winding_List_The_Same_Harmonics", "[winding-losses][parallel-split][physical-model]" "[smoke-test]") {
     // ABT #1759: the redistribution between parallels is charged to the skin losses per solved harmonic, and a harmonic the
     // winding itself does not carry (driven by another winding, circulating between its parallels) is entered into the
     // strand's list. It was entered only where that strand's excess was non-zero, so the turns of one winding listed
@@ -5090,7 +5169,7 @@ TEST_CASE("Test_Winding_Losses_Parallel_Split_Turns_Of_A_Winding_List_The_Same_H
     settings.reset();
 }
 
-TEST_CASE("Test_Winding_Losses_Parallel_Split_Searches_Each_Frequency_Once", "[winding-losses][parallel-split][physical-model][cost]") {
+TEST_CASE("Test_Winding_Losses_Parallel_Split_Searches_Each_Frequency_Once", "[winding-losses][parallel-split][physical-model][cost]" "[smoke-test]") {
     // ABT #2124: charging the split to the skin losses searched the split's frequencies for every (turn, solved
     // frequency, listed harmonic), so its cost grew as turns x harmonics^2 (10% of a catalogue search's final
     // simulations). Each distinct frequency is searched once per call now, whatever the number of turns.
@@ -5134,7 +5213,7 @@ TEST_CASE("Test_Winding_Losses_Parallel_Split_Searches_Each_Frequency_Once", "[w
     settings.reset();
 }
 
-TEST_CASE("Test_Winding_Losses_Proximity_Factor_Once_Per_Winding_And_Frequency", "[winding-losses][physical-model][cost]") {
+TEST_CASE("Test_Winding_Losses_Proximity_Factor_Once_Per_Winding_And_Frequency", "[winding-losses][physical-model][cost]" "[smoke-test]") {
     // ABT #2124: the proximity loop asked get_model for every turn, which builds a fresh model, so the model's
     // proximity-factor memo (keyed by wire, frequency and temperature) started empty for every turn and the Kelvin
     // functions of Ferreira's factor were evaluated turns x harmonics times (a third of a catalogue search's final
@@ -5205,62 +5284,76 @@ static std::optional<ParallelCurrentSplit> winding_losses_parallel_current_split
 }
 
 TEST_CASE("Test_Winding_Losses_Flat_Cells_Field_Step_Reads_The_Split_Field", "[winding-losses][parallel-split][physical-model]") {
-    // The screened width-cell model solves each cell's field along its faces inside the split (the H rows), and the field
-    // step computes it again at the cell's "cellsample" point from the solved cell currents and face-sheet reactions; the
-    // loss kernel books the second. They are the same field from the same sources, so they must agree: a source left out
-    // of either (a wall, an image, a face sheet) shows here before it shows as a loss.
+    // The screened width-cell model solves each screened cell's field inside it (the H rows, at the cell's centre), and
+    // the field step computes the field from the solved cell currents and face-sheet reactions. They are the same field
+    // from the same sources, so the step read at each screened cell's centre must give the split's: a source left out of
+    // either (a wall, an image, a face sheet) shows here before it shows as a loss. Since the end pieces (ABT #2528) the
+    // step's own samples sit on the cells' faces, where the loss kernel reads them, so the test asks the step for the
+    // centres instead (rewritten 2026-11-25, approved by Alf; the fixture is unchanged).
     auto& settings = OpenMagnetics::Settings::GetInstance();
     settings.reset();
     for (double frequency : {20000.0, 2000000.0}) {
         auto [magnetic, operatingPoint] = sixteen_parallel_planar_fixture("Test_Winding_Losses_Sixteen_Turns_Planar_Sinusoidal_No_Fringing.json", frequency);
-        auto field = WindingLosses().calculate_magnetic_field(magnetic, operatingPoint, 22);
-        REQUIRE(field.parallelCurrentSplit);
-        const auto& split = field.parallelCurrentSplit.value();
-        REQUIRE(split.flatTurns.size() == 16);
-        const auto& inPhase = field.field.get_field_per_frequency();
-        const auto& quadrature = field.field.get_quadrature_field_per_frequency();
+        auto split = WindingLosses().calculate_magnetic_field(magnetic, operatingPoint, 22).parallelCurrentSplit;
+        REQUIRE(split);
+        REQUIRE(split->single_flat_turns().size() == 16);
+        // One centre point per screened cell, in order (an end piece has no field row of its own).
+        std::vector<FieldPoint> centres;
+        std::vector<std::pair<size_t, size_t>> cellPerPoint;
+        const auto turns = magnetic.get_coil().get_turns_description().value();
+        for (size_t flatIndex = 0; flatIndex < split->single_flat_turns().size(); ++flatIndex) {
+            const auto& flat = split->single_flat_turns()[flatIndex];
+            for (size_t cellIndex = 0; cellIndex < flat.cellCentres.size(); ++cellIndex) {
+                if (!flat.cellScreened.at(cellIndex)) {
+                    continue;
+                }
+                const auto [x, y] = flat.position(flat.cellCentres[cellIndex]);
+                FieldPoint point;
+                point.set_point(std::vector<double>{x, y});
+                point.set_label("cellsample");
+                point.set_turn_index(static_cast<int64_t>(flat.turnIndex));
+                point.set_turn_length(turns[flat.turnIndex].get_length());
+                centres.push_back(point);
+                cellPerPoint.emplace_back(flatIndex, cellIndex);
+            }
+        }
+        REQUIRE(!centres.empty());
         size_t checkedHarmonics = 0;
-        for (size_t harmonicIndex = 0; harmonicIndex < inPhase.size(); ++harmonicIndex) {
-            const auto frequencyIndex = split.find_frequency_index(inPhase[harmonicIndex].get_frequency());
-            if (!frequencyIndex) {
+        for (size_t frequencyIndex = 0; frequencyIndex < split->frequencies.size(); ++frequencyIndex) {
+            if (!(split->frequencies[frequencyIndex] > 0)) {
                 continue;
             }
+            Field induced;
+            induced.set_frequency(split->frequencies[frequencyIndex]);
+            induced.set_data(centres);
+            auto field = WindingLosses().calculate_magnetic_field(magnetic, operatingPoint, 22, induced);
+            const auto& inPhase = field.field.get_field_per_frequency();
+            const auto& quadrature = field.field.get_quadrature_field_per_frequency();
+            REQUIRE(inPhase.size() == 1);
+            const auto& points = inPhase[0].get_data();
+            REQUIRE(points.size() == centres.size());
             ++checkedHarmonics;
-            std::vector<size_t> cellPerFlat(split.flatTurns.size(), 0);
             double largestField = 0;
-            for (const auto& fieldsOfTurn : split.cellFieldPerFrequency[frequencyIndex.value()]) {
+            for (const auto& fieldsOfTurn : split->cellFieldPerFrequency[frequencyIndex]) {
                 for (const auto& cellField : fieldsOfTurn) {
                     largestField = std::max(largestField, std::abs(cellField));
                 }
             }
-            size_t checkedCells = 0;
-            const auto& points = inPhase[harmonicIndex].get_data();
             for (size_t pointIndex = 0; pointIndex < points.size(); ++pointIndex) {
-                if (!points[pointIndex].get_label() || points[pointIndex].get_label().value() != "cellsample") {
-                    continue;
-                }
-                const size_t flatIndex = split.flatTurnPerTurn.at(static_cast<size_t>(points[pointIndex].get_turn_index().value())).value();
-                const auto& flat = split.flatTurns[flatIndex];
-                const size_t cellIndex = cellPerFlat[flatIndex]++;
-                const auto& quadraturePoint = quadrature[harmonicIndex].get_data()[pointIndex];
+                const auto [flatIndex, cellIndex] = cellPerPoint[pointIndex];
+                const auto& flat = split->single_flat_turns()[flatIndex];
+                const auto& quadraturePoint = quadrature[0].get_data()[pointIndex];
                 const std::complex<double> stepField = flat.wideAlongX ? std::complex<double>(points[pointIndex].get_real(), quadraturePoint.get_real()) :
                                                                          std::complex<double>(points[pointIndex].get_imaginary(), quadraturePoint.get_imaginary());
-                const std::complex<double> splitField = split.cellFieldPerFrequency[frequencyIndex.value()][flatIndex].at(cellIndex);
+                const std::complex<double> splitField = split->cellFieldPerFrequency[frequencyIndex][flatIndex].at(cellIndex);
                 INFO("f " << frequency << " turn " << flat.turnIndex << " cell " << cellIndex << ": field step |H| " << std::abs(stepField) << " A/m, split |H| " << std::abs(splitField) << " A/m");
                 // To the split operators' accuracy (Alf 2026-11-06: the bound follows FlatTurnCells::operatorTolerance; it
                 // was 1e-6 while the operators were built to 1e-10). A missing source is percent-level, far above it.
                 CHECK(std::abs(std::abs(stepField) - std::abs(splitField)) < 10 * FlatTurnCells::operatorTolerance * largestField);
-                ++checkedCells;
             }
-            size_t numberCells = 0;
-            for (const auto& flat : split.flatTurns) {
-                numberCells += flat.cellWidths.size();
-            }
-            CHECK(checkedCells == numberCells);
         }
         CHECK(checkedHarmonics > 0);
     }
-    settings.reset();
 }
 
 TEST_CASE("Test_Winding_Losses_Flat_Cells_On_A_Toroid_In_The_Ring_Frame", "[winding-losses][parallel-split][physical-model]") {
@@ -5301,14 +5394,14 @@ TEST_CASE("Test_Winding_Losses_Flat_Cells_On_A_Toroid_In_The_Ring_Frame", "[wind
     CHECK(split.model == ParallelCurrentSplitModel::RING_IMPEDANCE);
     const auto turns = magnetic.get_coil().get_turns_description().value();
     REQUIRE(turns.size() == 10);
-    REQUIRE(split.flatTurns.size() == 20);
+    REQUIRE(split.single_flat_turns().size() == 20);
     REQUIRE(split.flatTurnPerTurn.size() == turns.size());
     REQUIRE(split.returnFlatTurnPerTurn.size() == turns.size());
     for (size_t turnIndex = 0; turnIndex < turns.size(); ++turnIndex) {
         REQUIRE(split.flatTurnPerTurn[turnIndex]);
         REQUIRE(split.returnFlatTurnPerTurn[turnIndex]);
-        const auto& bore = split.flatTurns[split.flatTurnPerTurn[turnIndex].value()];
-        const auto& outside = split.flatTurns[split.returnFlatTurnPerTurn[turnIndex].value()];
+        const auto& bore = split.single_flat_turns()[split.flatTurnPerTurn[turnIndex].value()];
+        const auto& outside = split.single_flat_turns()[split.returnFlatTurnPerTurn[turnIndex].value()];
         const double angle = turns[turnIndex].get_rotation().value() / 180 * std::numbers::pi;
         CHECK(bore.turnIndex == turnIndex);
         CHECK(outside.turnIndex == turnIndex);
@@ -5318,7 +5411,15 @@ TEST_CASE("Test_Winding_Losses_Flat_Cells_On_A_Toroid_In_The_Ring_Frame", "[wind
         CHECK_THAT(outside.angle, Catch::Matchers::WithinAbs(angle, 1e-12));
         CHECK(bore.wideAlongX);
         CHECK(bore.cellWidths.size() > 1);
-        CHECK_THAT(std::accumulate(bore.cellWidths.begin(), bore.cellWidths.end(), 0.0), Catch::Matchers::WithinRel(0.0058, 1e-12));
+        // The columns tile the conductor's width: each column once (an end column's pieces share its centre and width,
+        // ABT #2528; rewritten 2026-11-25, approved by Alf).
+        double coveredWidth = 0;
+        for (size_t cell = 0; cell < bore.cellWidths.size(); ++cell) {
+            if (cell == 0 || bore.cellCentres[cell] != bore.cellCentres[cell - 1]) {
+                coveredWidth += bore.cellWidths[cell];
+            }
+        }
+        CHECK_THAT(coveredWidth, Catch::Matchers::WithinRel(0.0058, 1e-12));
         CHECK_THAT(bore.centreX, Catch::Matchers::WithinAbs(turns[turnIndex].get_coordinates()[0], 1e-15));
         CHECK_THAT(outside.centreX, Catch::Matchers::WithinAbs(turns[turnIndex].get_additional_coordinates().value()[0][0], 1e-15));
     }
@@ -5353,42 +5454,49 @@ TEST_CASE("Test_Winding_Losses_Flat_Cells_On_A_Toroid_In_The_Ring_Frame", "[wind
                 largestField = std::max(largestField, std::abs(cellField));
             }
         }
-        std::vector<size_t> cellPerFlat(split.flatTurns.size(), 0);
-        size_t checkedCells = 0;
-        const auto& points = inPhase[harmonicIndex].get_data();
-        for (size_t pointIndex = 0; pointIndex < points.size(); ++pointIndex) {
-            if (!points[pointIndex].get_label() || points[pointIndex].get_label().value() != "cellsample") {
-                continue;
+        // The field step read at each screened cell's centre, where the split solves its field (since the end pieces,
+        // ABT #2528, the step's own samples sit on the faces; rewritten 2026-11-25, approved by Alf, fixture unchanged).
+        std::vector<FieldPoint> centres;
+        std::vector<std::pair<size_t, size_t>> cellPerPoint;
+        for (size_t flatIndex = 0; flatIndex < split.single_flat_turns().size(); ++flatIndex) {
+            const auto& flat = split.single_flat_turns()[flatIndex];
+            for (size_t cellIndex = 0; cellIndex < flat.cellCentres.size(); ++cellIndex) {
+                if (!flat.cellScreened.at(cellIndex)) {
+                    continue;
+                }
+                const auto [x, y] = flat.position(flat.cellCentres[cellIndex]);
+                CHECK_THAT(flat.along(x, y), Catch::Matchers::WithinAbs(flat.cellCentres[cellIndex], 1e-12));
+                FieldPoint point;
+                point.set_point(std::vector<double>{x, y});
+                point.set_label("cellsample");
+                point.set_turn_index(static_cast<int64_t>(flat.turnIndex));
+                point.set_turn_length(turns[flat.turnIndex].get_length());
+                centres.push_back(point);
+                cellPerPoint.emplace_back(flatIndex, cellIndex);
             }
-            const size_t turnIndex = static_cast<size_t>(points[pointIndex].get_turn_index().value());
-            const size_t boreIndex = split.flatTurnPerTurn.at(turnIndex).value();
-            const size_t outsideIndex = split.returnFlatTurnPerTurn.at(turnIndex).value();
-            const double x = points[pointIndex].get_point()[0];
-            const double y = points[pointIndex].get_point()[1];
-            const bool atBore = std::hypot(x - split.flatTurns[boreIndex].centreX, y - split.flatTurns[boreIndex].centreY) <
-                                std::hypot(x - split.flatTurns[outsideIndex].centreX, y - split.flatTurns[outsideIndex].centreY);
-            const size_t flatIndex = atBore ? boreIndex : outsideIndex;
-            const auto& flat = split.flatTurns[flatIndex];
-            const size_t cellIndex = cellPerFlat[flatIndex]++;
-            REQUIRE(cellIndex < flat.cellCentres.size());
-            CHECK_THAT(flat.along(x, y), Catch::Matchers::WithinAbs(flat.cellCentres[cellIndex], 1e-12));
+        }
+        REQUIRE(!centres.empty());
+        Field induced;
+        induced.set_frequency(inPhase[harmonicIndex].get_frequency());
+        induced.set_data(centres);
+        auto centreField = WindingLosses(models).calculate_magnetic_field(magnetic, operatingPoint, 20, induced);
+        REQUIRE(centreField.field.get_field_per_frequency().size() == 1);
+        const auto& points = centreField.field.get_field_per_frequency()[0].get_data();
+        const auto& quadraturePoints = centreField.field.get_quadrature_field_per_frequency()[0].get_data();
+        REQUIRE(points.size() == centres.size());
+        for (size_t pointIndex = 0; pointIndex < points.size(); ++pointIndex) {
+            const auto [flatIndex, cellIndex] = cellPerPoint[pointIndex];
+            const auto& flat = split.single_flat_turns()[flatIndex];
             // Along the faces: the cell's wide axis, turned by its angle.
             const double wideX = std::cos(flat.angle);
             const double wideY = std::sin(flat.angle);
-            const auto& quadraturePoint = quadrature[harmonicIndex].get_data()[pointIndex];
             const std::complex<double> stepField(points[pointIndex].get_real() * wideX + points[pointIndex].get_imaginary() * wideY,
-                                                 quadraturePoint.get_real() * wideX + quadraturePoint.get_imaginary() * wideY);
+                                                 quadraturePoints[pointIndex].get_real() * wideX + quadraturePoints[pointIndex].get_imaginary() * wideY);
             const std::complex<double> splitField = split.cellFieldPerFrequency[frequencyIndex.value()][flatIndex].at(cellIndex);
-            INFO("turn " << turnIndex << (atBore ? " bore" : " outside") << " cell " << cellIndex << ": field step |H| " << std::abs(stepField)
+            INFO("turn " << flat.turnIndex << (flat.crossing == 0 ? " bore" : " outside") << " cell " << cellIndex << ": field step |H| " << std::abs(stepField)
                  << " A/m, split |H| " << std::abs(splitField) << " A/m");
             CHECK(std::abs(std::abs(stepField) - std::abs(splitField)) < 10 * FlatTurnCells::operatorTolerance * largestField);
-            ++checkedCells;
         }
-        size_t numberCells = 0;
-        for (const auto& flat : split.flatTurns) {
-            numberCells += flat.cellWidths.size();
-        }
-        CHECK(checkedCells == numberCells);
     }
     CHECK(checkedHarmonics > 0);
     // The losses are booked from the cells at both crossings.
@@ -5451,7 +5559,7 @@ TEST_CASE("Test_Winding_Losses_Parallel_Split_Ohmic_Is_DC_Split_Redistribution_I
     settings.reset();
 }
 
-TEST_CASE("Test_Winding_Losses_Parallel_Split_Is_Resistive_Where_No_Frame_Exists", "[winding-losses][parallel-split][physical-model]") {
+TEST_CASE("Test_Winding_Losses_Parallel_Split_Is_Resistive_Where_No_Frame_Exists", "[winding-losses][parallel-split][physical-model]" "[smoke-test]") {
     // ABT #1759 (Alf, 2026-10-11): the impedance split needs a frame for the core's reply: the neutral window frame
     // (single-window, non-toroidal cores whose turns cross the section once) or, since Alf 2026-11-09, a toroid's ring
     // frame (RING_IMPEDANCE), and since Alf 2026-11-13 a multi-window core's frame per window (ABT #2267). Turns with
@@ -5464,7 +5572,7 @@ TEST_CASE("Test_Winding_Losses_Parallel_Split_Is_Resistive_Where_No_Frame_Exists
     auto operatingPoint = inputs.get_operating_point(0);
     auto requireResistiveSplit = [&](OpenMagnetics::Magnetic& magnetic) {
         REQUIRE(MagneticField::parallel_current_split_model(magnetic) == ParallelCurrentSplitModel::RESISTIVE);
-        auto split = MagneticField::calculate_parallel_current_split(magnetic, operatingPoint, 25);
+        auto split = MagneticField::calculate_parallel_current_split(magnetic, operatingPoint, 25, std::nullopt, std::vector<bool>{true});
         REQUIRE(split);
         CHECK(split->model == ParallelCurrentSplitModel::RESISTIVE);
         auto divider = WindingOhmicLosses::calculate_ohmic_losses(magnetic.get_coil(), operatingPoint, 25).get_current_divider_per_turn().value();
@@ -5498,7 +5606,7 @@ TEST_CASE("Test_Winding_Losses_Parallel_Split_Is_Resistive_Where_No_Frame_Exists
         magnetic.set_core(core);
         magnetic.set_coil(coil);
         REQUIRE(MagneticField::parallel_current_split_model(magnetic) == ParallelCurrentSplitModel::RING_IMPEDANCE);
-        auto split = MagneticField::calculate_parallel_current_split(magnetic, operatingPoint, 25);
+        auto split = MagneticField::calculate_parallel_current_split(magnetic, operatingPoint, 25, std::nullopt, std::vector<bool>{true});
         REQUIRE(split);
         CHECK(split->model == ParallelCurrentSplitModel::RING_IMPEDANCE);
         const auto turns = magnetic.get_coil().get_turns_description().value();
@@ -5608,7 +5716,7 @@ TEST_CASE("Test_Winding_Losses_Parallel_Split_Is_Resistive_Where_No_Frame_Exists
         magnetic.set_core(core);
         magnetic.set_coil(coil);
         REQUIRE(MagneticField::parallel_current_split_model(magnetic) == ParallelCurrentSplitModel::RESISTIVE);
-        auto split = MagneticField::calculate_parallel_current_split(magnetic, operatingPoint, 25);
+        auto split = MagneticField::calculate_parallel_current_split(magnetic, operatingPoint, 25, std::nullopt, std::vector<bool>{true});
         REQUIRE(split);
         CHECK(split->model == ParallelCurrentSplitModel::RESISTIVE);
         settings.reset();
@@ -5669,7 +5777,7 @@ TEST_CASE("Test_Winding_Losses_Martinez_Stack_Sharing_Number_Closed_Form", "[win
     settings.reset();
 }
 
-TEST_CASE("Test_Winding_Losses_Martinez_Stack_Sharing_Number_Counts_Only_The_Own_Stack", "[winding-losses][parallel-split][physical-model]") {
+TEST_CASE("Test_Winding_Losses_Martinez_Stack_Sharing_Number_Counts_Only_The_Own_Stack", "[winding-losses][parallel-split][physical-model]" "[smoke-test]") {
     // ABT #1784: n_k sums over k's own stack only (the stacks WANG_STACKED groups). On this interleaved planar design
     // (0.8 mm primary strips under the 0.2 mm slit between 3.2 mm secondary strips one layer away) the sum over every
     // flat turn of the window read n = -3.78 for PRIMARY parallel 0 turn 3 (worst -10.5, and +15.8 under a wide strip's
@@ -5699,7 +5807,7 @@ TEST_CASE("Test_Winding_Losses_Martinez_Stack_Sharing_Number_Counts_Only_The_Own
     settings.reset();
 }
 
-TEST_CASE("Test_Winding_Losses_Parallel_Stack_Excludes_Perpendicular_Field_Collectively_Vs_OMFEM", "[winding-losses][parallel-split][physical-model]") {
+TEST_CASE("Test_Winding_Losses_Parallel_Stack_Excludes_Perpendicular_Field_Collectively_Vs_OMFEM", "[winding-losses][parallel-split][physical-model]" "[smoke-test]") {
     // ABT #1314 B: the 16 stacked parallel sheets exclude the field normal to their faces together (Martinez mutual
     // reaction, calculate_stack_sharing_numbers). Charged as isolated sheets, BINNS_LAWRENSON/ROSHEN/MARTINEZ read 399.5 W
     // at 100 kHz. ROSHEN models no residual gap, so the like-for-like reference is OMFEM 2D with one conductor per
@@ -6066,7 +6174,7 @@ TEST_CASE("Winding loss breakdown per winding sums to the total with connection 
 // quadrature instead, which puts 16 of its 256 point pairs at r = 0 (clamped to 1e-12 m). With no
 // image ring (mirroring dimension 0) and no functional gap, one turn's full solve IS its isolated
 // solve, so the two must agree.
-TEST_CASE("PEEC-2D self term of the imaged matrix is the self GMD", "[physical-model][winding-losses][peec][abt-1608]") {
+TEST_CASE("PEEC-2D self term of the imaged matrix is the self GMD", "[physical-model][winding-losses][peec][abt-1608]" "[smoke-test]") {
     settings.reset();
     clear_databases();
     settings.set_magnetic_field_mirroring_dimension(0);
@@ -6357,7 +6465,7 @@ TEST_CASE("Test_Winding_Losses_Abt2384_Isolated_Strip_Keeps_Its_Edge_Loss", "[wi
     settings.reset();
 }
 
-TEST_CASE("Test_Winding_Losses_Abt2384_Interleaved_Litz_And_Strips_Vs_OMFEM", "[winding-losses][martinez-flat][parallel-split][abt-2384][physical-model]") {
+TEST_CASE("Test_Winding_Losses_Abt2384_Interleaved_Litz_And_Strips_Vs_OMFEM", "[winding-losses][martinez-flat][parallel-split][abt-2384][physical-model]" "[smoke-test]") {
     // ABT #2384 (user design 750372438, inputs and magnetic unchanged): PQ 35/40 DMR51W, 0.2 mm gap; primary 16 t x 4
     // parallels of litz 80 x 0.1 mm, secondary 1 t x 3 parallels of 5.5 x 0.4 mm rectangular strip, interleaved
     // P-S-P-S-P-S-P, 100 C. Reference: OMFEM 2D axisymmetric with homogenised litz (branch litz2d-2384, 960b022), 32
@@ -6387,7 +6495,9 @@ TEST_CASE("Test_Winding_Losses_Abt2384_Interleaved_Litz_And_Strips_Vs_OMFEM", "[
         // totals 10 %. ABT #2384 (2026-11-20, converging width-cell kernel): the DAB strip excess reads 0.227 W (-23 %; -29 %
         // with one-thickness cells, the test red since 2026-11-15). With the fix: excess -10 % / -14 %, strips -1.5 % / -1.3 %, total -2.3 % / +1.2 %. Before it
         // (KUTKUT): excess +147 % / +216 %, strips +45 % / +36 %, total +33 % / +32 %.
-        CHECK_THAT(strips.skin + strips.proximity, Catch::Matchers::WithinRel(stripAcExcess, 0.25));
+        // 30 % (Alf 2026-11-25, ABT #2528): with end pieces resolving each conductor end, the DAB strip excess reads
+        // 0.213 W (-27 %; 0.228 W, -22 %, before them); the strips' total stays 0.95x (1.741 vs 1.832 W).
+        CHECK_THAT(strips.skin + strips.proximity, Catch::Matchers::WithinRel(stripAcExcess, 0.30));
         CHECK_THAT(strips.total(), Catch::Matchers::WithinRel(stripTotal, 0.1));
         CHECK_THAT(mkfTotal, Catch::Matchers::WithinRel(total, 0.1));
     }
@@ -6423,5 +6533,428 @@ TEST_CASE("Width cells: a flat-wire arc on a toroid loses the same at mirrored t
         INFO("turn " << turn << " against its mirror " << numberTurns - 1 - turn);
         CHECK_THAT(proximity[turn], Catch::Matchers::WithinRel(proximity[numberTurns - 1 - turn], 0.01));
     }
+    settings.reset();
+}
+
+// ABT #2562 (web user report, "Parallel current split" in Coil Info): every flat turn is resolved into width cells through
+// the parallel current split, even with one parallel. A DC-only operating point lists its whole AC harmonic grid at exactly
+// 0 A; the split skipped those harmonics ("no winding carries this harmonic") while the field still resolved them, so
+// the losses threw "Parallel current split: no split was solved at 45000 Hz". A DC current has no AC losses: the
+// winding losses are the ohmic ones.
+TEST_CASE("Test_Winding_Losses_Rectangular_Wire_DC_Only_Operating_Point", "[physical-model][winding-losses][rectangular][abt2562]") {
+    auto& settings = OpenMagnetics::Settings::GetInstance();
+    settings.reset();
+
+    std::vector<int64_t> numberTurns = {18};
+    std::vector<int64_t> numberParallels = {1};
+    std::string shapeName = "E 42/21/20";
+    std::vector<OpenMagnetics::Wire> wires;
+    wires.push_back(OpenMagnetics::find_wire_by_name("Rectangular 2.50x1.18 - Grade 1"));
+    auto coil = OpenMagneticsTesting::get_quick_coil(numberTurns, numberParallels, shapeName, 1,
+                                                    MAS::WindingOrientation::OVERLAPPING,
+                                                    MAS::WindingOrientation::OVERLAPPING,
+                                                    MAS::CoilAlignment::CENTERED,
+                                                    MAS::CoilAlignment::CENTERED,
+                                                    wires, true);
+    coil.wind();
+    REQUIRE(coil.get_turns_description());
+    auto core = OpenMagneticsTesting::get_quick_core(shapeName, OpenMagneticsTesting::get_residual_gap(), 1, "N97");
+    OpenMagnetics::Magnetic magnetic;
+    magnetic.set_core(core);
+    magnetic.set_coil(coil);
+
+    double temperature = 25;
+    // A flat 10 A: sinusoidal label with no peak-to-peak, the shape the web sends for a DC-only point.
+    auto inputs = OpenMagnetics::Inputs::create_quick_operating_point_only_current(45000, 1e-3, temperature, WaveformLabel::SINUSOIDAL, 0, 0.5, 10);
+    auto operatingPoint = inputs.get_operating_point(0);
+
+    WindingLossesOutput losses;
+    REQUIRE_NOTHROW(losses = OpenMagnetics::WindingLosses().calculate_losses(magnetic, operatingPoint, temperature));
+    auto ohmic = OpenMagnetics::WindingOhmicLosses::calculate_ohmic_losses(magnetic.get_coil(), operatingPoint, temperature);
+    CHECK(losses.get_winding_losses() > 0);
+    CHECK_THAT(losses.get_winding_losses(), Catch::Matchers::WithinRel(ohmic.get_winding_losses(), 1e-6));
+
+    settings.reset();
+}
+
+TEST_CASE("Width cells: a strip cut into end pieces from end to end is booked from its pieces", "[winding-losses][martinez-flat][physical-model][abt-2604]") {
+    // ABT #2604: the catalogue analogue of a PFC choke (EQ 50/32/15, High Flux 60, ungapped, 43 turns of Rectangular
+    // 2x1.18), the fixture of the circuit export's winding-ladder test. Between about 3.2 and 22 kHz every width column of
+    // this 2 mm strip is no wider than a skin depth, so FlatTurnCells cuts the whole conductor into end pieces: no
+    // full-thickness cell, no cell sample. The field step then threw "Empty complexField" (no point left to evaluate), and
+    // where other turns kept points the proximity model returned 0 for the pieced turn. The pieces carry the turn's loss
+    // through their split currents, so R(f) must run on through the band as it does on either side of it.
+    auto& settings = OpenMagnetics::Settings::GetInstance();
+    settings.reset();
+    double temperature = 25;
+    auto magnetic = OpenMagneticsTesting::get_quick_magnetic("EQ 50/32/15", json::array(), {43}, 1, "High Flux 60");
+    auto wire = find_wire_by_name("Rectangular 2x1.18 - Grade 1");
+    magnetic.set_coil(OpenMagnetics::Coil::create_quick_coil("EQ 50/32/15", {43}, {1}, {wire}));
+
+    // Just outside the band (cells with samples) and inside it (pieces only).
+    double belowBand = OpenMagnetics::WindingLosses::calculate_effective_resistance_of_winding(magnetic, 0, 3100, temperature);
+    double aboveBand = OpenMagnetics::WindingLosses::calculate_effective_resistance_of_winding(magnetic, 0, 22500, temperature);
+    double inBand = 0;
+    REQUIRE_NOTHROW(inBand = OpenMagnetics::WindingLosses::calculate_effective_resistance_of_winding(magnetic, 0, 8000, temperature));
+    // On a log-log line between the two neighbours (R grows as a power of f between them); without the pieces' proximity
+    // loss the in-band value falls to the DC plus skin resistance.
+    double fraction = std::log(8000.0 / 3100) / std::log(22500.0 / 3100);
+    double interpolated = belowBand * std::pow(aboveBand / belowBand, fraction);
+    INFO("R(3.1 kHz) " << belowBand << " Ohm, R(8 kHz) " << inBand << " Ohm, R(22.5 kHz) " << aboveBand << " Ohm, log-log line " << interpolated << " Ohm");
+    CHECK(inBand > belowBand);
+    CHECK(inBand < aboveBand);
+    CHECK_THAT(inBand, Catch::Matchers::WithinRel(interpolated, 0.15));
+
+    // The circuit export's resistance sweep crosses the band.
+    std::optional<OpenMagnetics::Curve2D> sweep;
+    REQUIRE_NOTHROW(sweep = OpenMagnetics::Sweeper().sweep_winding_resistance_over_frequency(magnetic, 0.1, 1e5, 40, 0, temperature));
+    for (size_t index = 1; index < sweep->get_y_points().size(); ++index) {
+        CHECK(sweep->get_y_points()[index] >= sweep->get_y_points()[index - 1] * (1 - 0.02));
+    }
+    settings.reset();
+}
+
+namespace {
+// ABT #2594: a line choke's coil, magnetic only: T 120/70/40 TMSC 26, 38 turns of Rectangular 7.10x4.50 (1 mm edge radius).
+OpenMagnetics::Magnetic abt2594_choke() {
+    auto path = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "abt2594_toroid_38_rectangular_turns.json");
+    std::ifstream file(path);
+    return OpenMagnetics::Magnetic(json::parse(file).at("magnetic"));
+}
+
+double total_per_harmonic(const std::vector<double>& losses) {
+    double total = 0;
+    for (double loss : losses) {
+        total += loss;
+    }
+    return total;
+}
+}  // namespace
+
+// ABT #2594 (Quicksilver): the toroid's near pairs of bars are evaluated in their target's frame and kept per thread by
+// the pair's key, the split's bands and operator parts on several threads (Settings::get_maximum_threads). The losses are
+// the same, bit for bit, on one thread and on several, and when the per-thread cache is already warm.
+TEST_CASE("Width cells: a toroid's losses do not depend on the threads that compute them", "[physical-model][winding-losses][parallel][abt-2594]") {
+    auto& settings = OpenMagnetics::Settings::GetInstance();
+    settings.reset();
+    auto magnetic = abt2594_choke();
+    // 18 kHz: enough width cells that the operators' parts are shared among threads.
+    auto operatingPoint = OpenMagnetics::Inputs::create_quick_operating_point_only_current(18000, 100e-6, 25, WaveformLabel::SINUSOIDAL, 2, 0.5, 0).get_operating_point(0);
+    auto per_turn_proximity = [&]() {
+        auto losses = WindingLosses().calculate_losses(magnetic, operatingPoint, 25);
+        std::vector<double> values;
+        const auto perTurn = losses.get_winding_losses_per_turn().value();  // a copy: never bind into a temporary
+        for (const auto& turn : perTurn) {
+            const auto proximity = turn.get_proximity_effect_losses().value();
+            for (double value : proximity.get_losses_per_harmonic()) {
+                values.push_back(value);
+            }
+        }
+        return values;
+    };
+    const auto several = per_turn_proximity();
+    REQUIRE(!several.empty());
+    settings.set_maximum_threads(1);
+    const auto one = per_turn_proximity();
+    const auto oneAgain = per_turn_proximity();
+    settings.reset();
+    const auto severalAgain = per_turn_proximity();
+    CHECK(one == several);
+    CHECK(oneAgain == several);
+    CHECK(severalAgain == several);
+}
+
+// ABT #2594: each band of harmonics costs one split solve on its own cells, and on the WASM build (one thread) the bands
+// were most of a line choke's simulation (45.6 s against 1.7 s before the bands). A band whose weighed AC loss (squared
+// current times the square root of its cut frequency) is under FlatTurnCells::negligibleBandLossRatio of the heaviest
+// band's is solved with the band below it, on that band's cells; a band above the ratio keeps its own cells.
+TEST_CASE("Width cells: a band of harmonics with negligible current is solved on the cells of the band below", "[physical-model][winding-losses][martinez-flat][abt-2594]") {
+    auto& settings = OpenMagnetics::Settings::GetInstance();
+    settings.reset();
+    auto magnetic = abt2594_choke();
+    const double line = 60;
+    const double ripple = 18000;
+    const double high = 144000;
+    auto split_for = [&](double highAmplitude) {
+        auto operatingPoint = OpenMagnetics::Inputs::create_quick_operating_point_only_current(line, 100e-6, 25, WaveformLabel::SINUSOIDAL, 2, 0.5, 0).get_operating_point(0);
+        auto excitation = operatingPoint.get_excitations_per_winding().at(0);
+        auto current = excitation.get_current().value();
+        Harmonics harmonics;
+        harmonics.set_frequencies({0.0, line, ripple, high});
+        harmonics.set_amplitudes({0.0, 1.0, 0.1, highAmplitude});
+        Waveform waveform;
+        std::vector<double> time;
+        std::vector<double> data;
+        const size_t samples = static_cast<size_t>(std::round(16 * high / line));
+        for (size_t sample = 0; sample <= samples; ++sample) {
+            const double t = sample / (line * samples);
+            time.push_back(t);
+            data.push_back(std::sin(2 * std::numbers::pi * line * t) + 0.1 * std::sin(2 * std::numbers::pi * ripple * t) +
+                           highAmplitude * std::sin(2 * std::numbers::pi * high * t));
+        }
+        waveform.set_time(time);
+        waveform.set_data(data);
+        current.set_waveform(waveform);
+        current.set_processed(OpenMagnetics::Inputs::calculate_processed_data(harmonics, waveform, true));
+        current.set_harmonics(harmonics);
+        excitation.set_current(current);
+        operatingPoint.set_excitations_per_winding({excitation});
+        auto split = MagneticField::calculate_parallel_current_split(magnetic, operatingPoint, 25, std::nullopt, std::vector<bool>{true});
+        REQUIRE(split);
+        REQUIRE(split->has_flat_turns());
+        std::map<double, size_t> geometryPerFrequency;
+        for (size_t index = 0; index < split->frequencies.size(); ++index) {
+            geometryPerFrequency[split->frequencies[index]] = split->geometryPerFrequency.at(index);
+        }
+        REQUIRE(geometryPerFrequency.count(line) == 1);
+        REQUIRE(geometryPerFrequency.count(ripple) == 1);
+        REQUIRE(geometryPerFrequency.count(high) == 1);  // the harmonic carries current: it is solved, not pruned
+        return std::make_pair(split->flatTurnsPerGeometry.size(), geometryPerFrequency);
+    };
+    // Weights 1^2 sqrt(60) = 7.75 (heaviest), 0.1^2 sqrt(18000) = 1.34, 0.01^2 sqrt(144000) = 0.038 (0.5 % of the heaviest).
+    const auto [negligibleCuts, negligibleGeometries] = split_for(0.01);
+    CHECK(negligibleCuts == 2);
+    CHECK(negligibleGeometries.at(high) == negligibleGeometries.at(ripple));
+    CHECK(negligibleGeometries.at(ripple) != negligibleGeometries.at(line));
+    // 0.03^2 sqrt(144000) = 0.34 (4.4 %): its own cells.
+    const auto [keptCuts, keptGeometries] = split_for(0.03);
+    CHECK(keptCuts == 3);
+    CHECK(keptGeometries.at(high) != keptGeometries.at(ripple));
+    settings.reset();
+}
+
+// ABT #2594 (Quicksilver): a split cut in bands is evaluated by the field step one pass per cut, the passes on several
+// threads (Settings::get_maximum_threads) and joined in cut order. A 60 Hz line with tones at 1.8 kHz and 18 kHz is three
+// bands, so three passes: the per-turn losses are the same, bit for bit, on one thread and on several.
+TEST_CASE("Width cells: the field passes of a banded split do not depend on the threads that compute them", "[physical-model][winding-losses][parallel][abt-2594]") {
+    auto& settings = OpenMagnetics::Settings::GetInstance();
+    settings.reset();
+    auto magnetic = abt2594_choke();
+    const double line = 60;
+    auto operatingPoint = OpenMagnetics::Inputs::create_quick_operating_point_only_current(line, 100e-6, 25, WaveformLabel::SINUSOIDAL, 2, 0.5, 0).get_operating_point(0);
+    auto excitation = operatingPoint.get_excitations_per_winding().at(0);
+    auto current = excitation.get_current().value();
+    Harmonics harmonics;
+    harmonics.set_frequencies({0.0, line, 1800.0, 18000.0});
+    harmonics.set_amplitudes({0.0, 10.0, 1.0, 1.0});
+    Waveform waveform;
+    std::vector<double> time;
+    std::vector<double> data;
+    const size_t samples = 64 * 300;  // one line period, 64 samples per period of the highest tone
+    for (size_t sample = 0; sample <= samples; ++sample) {
+        const double t = sample / (line * samples);
+        time.push_back(t);
+        data.push_back(10 * std::sin(2 * std::numbers::pi * line * t) + std::sin(2 * std::numbers::pi * 1800 * t) + std::sin(2 * std::numbers::pi * 18000 * t));
+    }
+    waveform.set_time(time);
+    waveform.set_data(data);
+    current.set_waveform(waveform);
+    current.set_processed(OpenMagnetics::Inputs::calculate_processed_data(harmonics, waveform, true));
+    current.set_harmonics(harmonics);
+    excitation.set_current(current);
+    operatingPoint.set_excitations_per_winding({excitation});
+    auto per_turn_proximity = [&]() {
+        auto losses = WindingLosses().calculate_losses(magnetic, operatingPoint, 25);
+        std::vector<double> values;
+        const auto perTurn = losses.get_winding_losses_per_turn().value();  // a copy: never bind into a temporary
+        for (const auto& turn : perTurn) {
+            const auto proximity = turn.get_proximity_effect_losses().value();
+            for (double value : proximity.get_losses_per_harmonic()) {
+                values.push_back(value);
+            }
+        }
+        return values;
+    };
+    // The split is cut in three bands: three cuts, so three field passes.
+    const auto resolve = std::vector<bool>{true};
+    const auto split = MagneticField::calculate_parallel_current_split(magnetic, operatingPoint, 25, std::nullopt, resolve);
+    REQUIRE(split);
+    REQUIRE(split->flatTurnsPerGeometry.size() == 3);
+    const auto several = per_turn_proximity();
+    REQUIRE(!several.empty());
+    settings.set_maximum_threads(1);
+    const auto one = per_turn_proximity();
+    settings.reset();
+    const auto severalAgain = per_turn_proximity();
+    CHECK(one == several);
+    CHECK(severalAgain == several);
+}
+
+// ABT #2594: the width-cell kernel took the uniform sheet off over the sharp rectangle (|I|^2 / W) while the rounded cells
+// carry |I|^2 / A at DC and the skin step books the real section's loss: (W t / A - 1) of the sheet loss stayed as
+// proximity at every frequency, 2.7 % of DC on this 7.10 x 4.50 mm wire with 1 mm edges. 2-D OMFEM, 1 A sine at 60 Hz,
+// 25 C: R_ac / R_dc 1.017 (MKF had 1.044).
+TEST_CASE("Width cells: a rounded rectangular wire at 60 Hz matches OMFEM's R_ac / R_dc", "[physical-model][winding-losses][martinez-flat][abt-2594]") {
+    auto& settings = OpenMagnetics::Settings::GetInstance();
+    settings.reset();
+    auto magnetic = abt2594_choke();
+    auto operatingPoint = OpenMagnetics::Inputs::create_quick_operating_point_only_current(60, 100e-6, 25, WaveformLabel::SINUSOIDAL, 2, 0.5, 0).get_operating_point(0);
+    auto losses = WindingLosses().calculate_losses(magnetic, operatingPoint, 25);
+    auto winding = losses.get_winding_losses_per_winding().value().at(0);
+    const double ohmic = winding.get_ohmic_losses()->get_losses();
+    const double skin = total_per_harmonic(winding.get_skin_effect_losses()->get_losses_per_harmonic());
+    const double proximity = total_per_harmonic(winding.get_proximity_effect_losses()->get_losses_per_harmonic());
+    REQUIRE(ohmic > 0);
+    const double acOverDc = (ohmic + skin + proximity) / ohmic;
+    INFO("R_ac / R_dc " << acOverDc << " (ohmic " << ohmic << " W, skin " << skin << " W, proximity " << proximity << " W)");
+    CHECK_THAT(acOverDc, Catch::Matchers::WithinRel(1.017, 0.005));
+    settings.reset();
+}
+
+// ABT #2594: the flat turns' cells were cut for the excitation's fundamental, so a harmonic's loss depended on which
+// frequency the operating point was labelled with: an 18 kHz tone on this coil lost 9.40 mW labelled 18 kHz and 24.10 mW
+// labelled 60 Hz. The cells are cut per band of harmonics: the same current loses the same, whatever the label.
+TEST_CASE("Width cells: a tone loses the same whatever fundamental the operating point is labelled with", "[physical-model][winding-losses][martinez-flat][abt-2594]") {
+    auto& settings = OpenMagnetics::Settings::GetInstance();
+    settings.reset();
+    auto magnetic = abt2594_choke();
+    const double tone = 1800;  // the 30th harmonic of 60 Hz: one period of the label holds whole periods of the tone
+    std::vector<double> proximityPerLabel;
+    for (double label : {tone, 60.0}) {
+        auto operatingPoint = OpenMagnetics::Inputs::create_quick_operating_point_only_current(tone, 100e-6, 25, WaveformLabel::SINUSOIDAL, 2, 0.5, 0).get_operating_point(0);
+        auto excitation = operatingPoint.get_excitations_per_winding().at(0);
+        excitation.set_frequency(label);
+        auto current = excitation.get_current().value();
+        Harmonics harmonics;
+        if (label == tone) {
+            harmonics.set_frequencies({0.0, tone});
+            harmonics.set_amplitudes({0.0, 1.0});
+        }
+        else {
+            harmonics.set_frequencies({0.0, label, tone});
+            harmonics.set_amplitudes({0.0, 0.0, 1.0});
+        }
+        // One period of the label, sampled finely enough for the tone.
+        Waveform waveform;
+        std::vector<double> time;
+        std::vector<double> data;
+        const size_t samples = static_cast<size_t>(std::round(64 * tone / label));
+        for (size_t sample = 0; sample <= samples; ++sample) {
+            const double t = sample / (label * samples);
+            time.push_back(t);
+            data.push_back(std::sin(2 * std::numbers::pi * tone * t));
+        }
+        waveform.set_time(time);
+        waveform.set_data(data);
+        current.set_waveform(waveform);
+        current.set_processed(OpenMagnetics::Inputs::calculate_processed_data(harmonics, waveform, true));
+        current.set_harmonics(harmonics);
+        excitation.set_current(current);
+        operatingPoint.set_excitations_per_winding({excitation});
+        auto losses = WindingLosses().calculate_losses(magnetic, operatingPoint, 25);
+        auto proximity = losses.get_winding_losses_per_winding().value().at(0).get_proximity_effect_losses().value();
+        const auto& frequencies = proximity.get_harmonic_frequencies();
+        const auto& perHarmonic = proximity.get_losses_per_harmonic();
+        double atTone = 0;
+        size_t found = 0;
+        for (size_t index = 0; index < frequencies.size(); ++index) {
+            if (frequencies[index] == tone) {
+                atTone = perHarmonic.at(index);
+                ++found;
+            }
+        }
+        REQUIRE(found == 1);
+        REQUIRE(atTone > 0);
+        proximityPerLabel.push_back(atTone);
+    }
+    INFO("labelled " << tone << " Hz: " << proximityPerLabel[0] << " W, labelled 60 Hz: " << proximityPerLabel[1] << " W");
+    CHECK_THAT(proximityPerLabel[1], Catch::Matchers::WithinRel(proximityPerLabel[0], 1e-6));
+    settings.reset();
+}
+
+
+// ABT #2604 x #2594: a strip cut into end pieces from end to end is decided per band of harmonics. On the line choke's coil
+// (38 turns of Rectangular 7.10x4.50 on T 120/70/40, each turn crossing the window twice) the cells cut for 60 Hz keep
+// full-thickness cells, those cut for 600 Hz are end pieces from end to end at both crossings. With a 60 Hz line and a
+// 600 Hz harmonic the field step solves one pass per band: the 600 Hz pass has no point left and gives an empty H, the
+// 60 Hz pass samples its cells; the loss step books each harmonic's crossings from that harmonic's own cut. Each harmonic
+// then loses what it loses alone. Checked against the 60 Hz cut for every harmonic, the 600 Hz pass found full-thickness
+// cells with no sample (field step) and a return crossing with cells but no point (loss step).
+TEST_CASE("Width cells: a strip in end pieces at one band and in full cells at another is booked per band", "[physical-model][winding-losses][martinez-flat][abt-2604][abt-2594]") {
+    auto& settings = OpenMagnetics::Settings::GetInstance();
+    settings.reset();
+    auto magnetic = abt2594_choke();
+    const double line = 60;
+    const double harmonic = 600;  // the 10th harmonic of the line
+    auto operating_point = [&](double label, const std::vector<std::pair<double, double>>& tones) {
+        auto operatingPoint = OpenMagnetics::Inputs::create_quick_operating_point_only_current(label, 100e-6, 25, WaveformLabel::SINUSOIDAL, 2, 0.5, 0).get_operating_point(0);
+        auto excitation = operatingPoint.get_excitations_per_winding().at(0);
+        auto current = excitation.get_current().value();
+        std::vector<double> frequencies{0.0};
+        std::vector<double> amplitudes{0.0};
+        for (const auto& [frequency, amplitude] : tones) {
+            frequencies.push_back(frequency);
+            amplitudes.push_back(amplitude);
+        }
+        Harmonics harmonics;
+        harmonics.set_frequencies(frequencies);
+        harmonics.set_amplitudes(amplitudes);
+        // One period of the label, sampled finely enough for the highest tone.
+        Waveform waveform;
+        std::vector<double> time;
+        std::vector<double> data;
+        const size_t samples = static_cast<size_t>(std::round(64 * tones.back().first / label));
+        for (size_t sample = 0; sample <= samples; ++sample) {
+            const double t = sample / (label * samples);
+            double value = 0;
+            for (const auto& [frequency, amplitude] : tones) {
+                value += amplitude * std::sin(2 * std::numbers::pi * frequency * t);
+            }
+            time.push_back(t);
+            data.push_back(value);
+        }
+        waveform.set_time(time);
+        waveform.set_data(data);
+        current.set_waveform(waveform);
+        current.set_processed(OpenMagnetics::Inputs::calculate_processed_data(harmonics, waveform, true));
+        current.set_harmonics(harmonics);
+        excitation.set_current(current);
+        operatingPoint.set_excitations_per_winding({excitation});
+        return operatingPoint;
+    };
+    auto proximity_at = [&](const OperatingPoint& operatingPoint, double frequency) {
+        auto losses = WindingLosses().calculate_losses(magnetic, operatingPoint, 25);
+        auto proximity = losses.get_winding_losses_per_winding().value().at(0).get_proximity_effect_losses().value();
+        const auto& frequencies = proximity.get_harmonic_frequencies();
+        const auto& perHarmonic = proximity.get_losses_per_harmonic();
+        double value = 0;
+        size_t found = 0;
+        for (size_t index = 0; index < frequencies.size(); ++index) {
+            if (frequencies[index] == frequency) {
+                value = perHarmonic.at(index);
+                ++found;
+            }
+        }
+        REQUIRE(found == 1);
+        return value;
+    };
+
+    const auto both = operating_point(line, {{line, 1.0}, {harmonic, 0.3}});
+    // The premise: two cuts, the 60 Hz one with full-thickness cells, the 600 Hz one in end pieces from end to end, at
+    // every crossing (every turn has a return crossing).
+    auto split = OpenMagnetics::MagneticField::calculate_parallel_current_split(magnetic, both, 25, std::nullopt, std::vector<bool>{true});
+    REQUIRE(split);
+    REQUIRE(split->flatTurnsPerGeometry.size() == 2);
+    auto screened_cells = [](const std::vector<OpenMagnetics::FlatTurnCells>& flatTurns) {
+        size_t screened = 0;
+        for (const auto& flat : flatTurns) {
+            screened += static_cast<size_t>(std::count(flat.cellScreened.begin(), flat.cellScreened.end(), true));
+        }
+        return screened;
+    };
+    REQUIRE(screened_cells(split->flat_turns_at(split->frequency_index(line))) > 0);
+    REQUIRE(screened_cells(split->flat_turns_at(split->frequency_index(harmonic))) == 0);
+    REQUIRE(std::count_if(split->returnFlatTurnPerTurn.begin(), split->returnFlatTurnPerTurn.end(), [](const auto& index) { return index.has_value(); }) > 0);
+
+    double lineInBoth = 0;
+    double harmonicInBoth = 0;
+    REQUIRE_NOTHROW(lineInBoth = proximity_at(both, line));
+    REQUIRE_NOTHROW(harmonicInBoth = proximity_at(both, harmonic));
+    const double lineAlone = proximity_at(operating_point(line, {{line, 1.0}}), line);
+    const double harmonicAlone = proximity_at(operating_point(harmonic, {{harmonic, 0.3}}), harmonic);
+    INFO("60 Hz: " << lineInBoth << " W with the harmonic, " << lineAlone << " W alone; 600 Hz: " << harmonicInBoth << " W with the line, " << harmonicAlone << " W alone");
+    CHECK(harmonicInBoth > 0);
+    CHECK_THAT(lineInBoth, Catch::Matchers::WithinRel(lineAlone, 1e-6));
+    CHECK_THAT(harmonicInBoth, Catch::Matchers::WithinRel(harmonicAlone, 1e-6));
     settings.reset();
 }

@@ -645,16 +645,24 @@ std::optional<std::vector<CoreGeometricalDescriptionElement>> Core::create_geome
             for (auto& operation : pieceMachining) {
                 operation.get_mutable_coordinates()[1] = roundFloat(operation.get_coordinates()[1] - legTip);
             }
+            // ABT #2601: a U piece is not symmetric about its wound leg. In the frame a piece is drawn in, its
+            // return leg is at -x; the rotation by pi about y that a two-piece U set gives its bottom half
+            // brings it to +x, where CorePieceU::process_columns puts the lateral column (A - H) and the
+            // winding window. The UI piece takes that same rotation, and so does its plate, which has the
+            // piece's footprint. E and PQ pieces are symmetric, so EI and PQI keep (0, 0, 0).
+            const std::vector<double> pieceAndPlateRotation = pieceFamily == CoreShapeFamily::UI
+                ? std::vector<double>({0, std::numbers::pi, 0})
+                : std::vector<double>({0, 0, 0});
             for (auto i = 0; i < numberStacks; ++i) {
                 bottomPiece.set_coordinates(std::vector<double>({0, roundFloat(legTip - spacerThickness / 2), currentDepth}));
-                bottomPiece.set_rotation(std::vector<double>({0, 0, 0}));
+                bottomPiece.set_rotation(pieceAndPlateRotation);
                 if (pieceMachining.size() > 0) {
                     bottomPiece.set_machining(pieceMachining);
                 }
                 geometricalDescription.push_back(bottomPiece);
 
                 platePiece.set_coordinates(std::vector<double>({0, roundFloat(legTip + spacerThickness / 2), currentDepth}));
-                platePiece.set_rotation(std::vector<double>({0, 0, 0}));
+                platePiece.set_rotation(pieceAndPlateRotation);
                 platePiece.set_machining(std::nullopt);
                 geometricalDescription.push_back(platePiece);
 
@@ -1517,26 +1525,37 @@ bool Core::process_gap() {
     }
 
     if (family != CoreShapeFamily::T) {
-        if (gapping.size() == 0 || !gapping[0].get_coordinates() || is_gapping_misaligned()) {
+        // WHICH GAPS KEEP THEIR COORDINATES (ABT #2759). A gap that comes with coordinates stays where it was
+        // given, in the column nearest to them; a gap without coordinates is placed by
+        // distribute_and_process_gap(). Before, one gap without coordinates (or one whose x/z missed its column
+        // centre by over 1 %) sent EVERY gap to the distributor, which moved a ground gap given centred on the
+        // mating plane to y = +length/2: the Neusser ETD 49 prototypes (4 mm gap, centred) then came out with
+        // their self-inductances up to 20 % off the measurement instead of 12 %.
+        size_t numberGapsWithCoordinates = 0;
+        for (auto& gap : gapping) {
+            if (gap.get_coordinates()) {
+                ++numberGapsWithCoordinates;
+            }
+        }
+        if (numberGapsWithCoordinates == 0) {
             return distribute_and_process_gap();
         }
 
-        for (size_t i = 0; i < gapping.size(); ++i) {
-            CoreGap gap;
-            auto columnIndex = find_closest_column_index_by_coordinates(*gapping[i].get_coordinates());
-
-            gap.set_type(gapping[i].get_type());
-            gap.set_length(gapping[i].get_length());
-            gap.set_coordinates(gapping[i].get_coordinates());
+        // Processes a gap given with coordinates into column `columnIndex`: x and z are the column's (the
+        // coordinates only name the column), y is the one given.
+        auto processGivenGap = [&](const CoreGap& givenGap, int columnIndex, CoreGap& gap) {
+            auto coordinates = columns[columnIndex].get_coordinates();
+            coordinates[1] = (*givenGap.get_coordinates())[1];
+            gap.set_type(givenGap.get_type());
+            gap.set_length(givenGap.get_length());
+            gap.set_coordinates(coordinates);
             gap.set_shape(columns[columnIndex].get_shape());
-            if (roundFloat(columns[columnIndex].get_height() / 2 - fabs((*gapping[i].get_coordinates())[1]) - gapping[i].get_length() / 2) < 0) {
+            if (roundFloat(columns[columnIndex].get_height() / 2 - fabs(coordinates[1]) - givenGap.get_length() / 2) < 0) {
                 return fail_gap_processing(
-                    "gap of length " + std::to_string(gapping[i].get_length()) +
+                    "gap of length " + std::to_string(givenGap.get_length()) +
                     " m at its supplied coordinates does not fit column of index " +
                     std::to_string(columnIndex) + " (column height " +
                     std::to_string(columns[columnIndex].get_height()) + " m)");
-                // throw std::runtime_error("distance_closest_normal_surface cannot be negative in shape: " + std::get<CoreShape>(get_functional_description().get_shape()).get_name().value() + ", gap of index: " + std::to_string(i));
-
             }
             // A gap that touches the mating plane (|y| <= length/2: ground into one half, as distribute_and_process_gap
             // places a single ground gap at y = +length/2, or straddling the joint) keeps the clearance that placement
@@ -1544,13 +1563,76 @@ bool Core::process_gap() {
             // of distribute_and_process_gap). Measuring it from its centre instead made processing not idempotent: a
             // processed gapping read back from its own JSON lost length/2 of clearance (a 45 mm gap in an E 100/60/21:
             // 24.2 mm -> 1.6 mm), and the inductance of a gap MKF had just solved for came out 2x off (ABT #1527).
-            const double offset = fabs((*gapping[i].get_coordinates())[1]);
-            const bool touchesMatingPlane = roundFloat(offset - gapping[i].get_length() / 2) <= 0;
+            const double offset = fabs(coordinates[1]);
+            const bool touchesMatingPlane = roundFloat(offset - givenGap.get_length() / 2) <= 0;
             gap.set_distance_closest_normal_surface(roundFloat(columns[columnIndex].get_height() / 2 - (touchesMatingPlane ? 0 : offset) -
-                                                               gapping[i].get_length() / 2));
+                                                               givenGap.get_length() / 2));
             gap.set_distance_closest_parallel_surface(processedDescription.get_winding_windows()[0].get_width());
             gap.set_area(columns[columnIndex].get_area());
             gap.set_section_dimensions(std::vector<double>({columns[columnIndex].get_width(), columns[columnIndex].get_depth()}));
+            return true;
+        };
+
+        if (numberGapsWithCoordinates < gapping.size()) {
+            // Some gaps given, some not: the distributor lays out the whole gapping, then each given gap takes the
+            // place of a distributed gap of its own type and length in its own column.
+            const auto givenGapping = gapping;
+            if (!distribute_and_process_gap()) {
+                return false;
+            }
+            auto distributedGapping = get_functional_description().get_gapping();
+            std::vector<bool> taken(distributedGapping.size(), false);
+            for (size_t i = 0; i < givenGapping.size(); ++i) {
+                if (!givenGapping[i].get_coordinates()) {
+                    continue;
+                }
+                auto columnIndex = find_closest_column_index_by_coordinates(columns, *givenGapping[i].get_coordinates());
+                std::optional<size_t> match;
+                for (size_t j = 0; j < distributedGapping.size() && !match; ++j) {
+                    if (!taken[j] && distributedGapping[j].get_type() == givenGapping[i].get_type() &&
+                        distributedGapping[j].get_length() == givenGapping[i].get_length() &&
+                        find_closest_column_index_by_coordinates(columns, *distributedGapping[j].get_coordinates()) == columnIndex) {
+                        match = j;
+                    }
+                }
+                if (!match) {
+                    throw GapException("gap " + std::to_string(i + 1) + " (" + json(givenGapping[i].get_type()).get<std::string>() +
+                                       ", " + std::to_string(givenGapping[i].get_length()) + " m) is given in column " +
+                                       std::to_string(columnIndex) + ", but laying out the gaps without coordinates puts no gap "
+                                       "of that type and length there; give every gap its coordinates, or none");
+                }
+                taken[*match] = true;
+                if (!processGivenGap(givenGapping[i], columnIndex, distributedGapping[*match])) {
+                    return false;
+                }
+            }
+            // A given gap must not overlap another gap of its column.
+            for (size_t a = 0; a < distributedGapping.size(); ++a) {
+                for (size_t b = a + 1; b < distributedGapping.size(); ++b) {
+                    auto& first = distributedGapping[a];
+                    auto& second = distributedGapping[b];
+                    if (find_closest_column_index_by_coordinates(columns, *first.get_coordinates()) !=
+                        find_closest_column_index_by_coordinates(columns, *second.get_coordinates())) {
+                        continue;
+                    }
+                    if (roundFloat(fabs((*first.get_coordinates())[1] - (*second.get_coordinates())[1]) -
+                                   (first.get_length() + second.get_length()) / 2) < 0) {
+                        throw GapException("gaps " + std::to_string(a + 1) + " and " + std::to_string(b + 1) +
+                                           " overlap in their column once the gaps given with coordinates are kept there; "
+                                           "give every gap its coordinates, or none");
+                    }
+                }
+            }
+            get_mutable_functional_description().set_gapping(distributedGapping);
+            return true;
+        }
+
+        for (size_t i = 0; i < gapping.size(); ++i) {
+            CoreGap gap;
+            auto columnIndex = find_closest_column_index_by_coordinates(columns, *gapping[i].get_coordinates());
+            if (!processGivenGap(gapping[i], columnIndex, gap)) {
+                return false;
+            }
             newGapping.push_back(gap);
         }
     }
@@ -2733,8 +2815,8 @@ void Core::process_data() {
 // Inside the data, and below its first point, the value is what interp() gives, as before.
 // A material without a Curie temperature cannot be evaluated past its data: that throws.
 // Anchored: remanence and coercive force (Alf, 2026-10-12) and the saturation field strength
-// (Alf, 2026-10-17, ABT #1908). The saturation flux density is not: the tip of the loop keeps
-// get_magnetic_flux_density_saturation, so the loop and the saturation gates share one B_sat(T).
+// (Alf, 2026-10-17, ABT #1908). The saturation flux density also reaches zero at Curie, with the
+// mean-field square-root law (get_magnetic_flux_density_saturation, ABT #2885).
 static double interpolate_ferromagnetic_property_to_curie(const CoreMaterial& coreMaterial,
                                                           const std::vector<std::pair<double, double>>& data,
                                                           double temperature,
@@ -2820,11 +2902,36 @@ double Core::get_magnetic_flux_density_saturation(const CoreMaterial& coreMateri
     }
     data = saturation_points_at_highest_field(coreMaterial, true);
 
-    // ABT #2235: outside its tabulated temperatures the saturation flux density is the table extrapolated
-    // as before (interp() runs its end slope), with a WARNING whatever the flag. data is sorted by temperature (one point per temperature).
-    warn_if_material_temperature_outside_data(coreMaterial.get_name(), "saturation flux density", data.front().first,
-                                             data.back().first, temperature);
-    double saturationMagneticFluxDensity = interp(data, temperature);
+    // ABT #2885 (Alf, 2026-12-03): past its last tabulated point, a material with a Curie temperature has its
+    // saturation flux density fall to zero at Curie with the mean-field law of a ferromagnet's spontaneous
+    // magnetisation, Bsat = B_last ((Tc - T) / (Tc - T_last))^(1/2). Running the table's end slope (or holding a
+    // one-point table) left Bsat well above zero where remanence, coercive force and saturation field strength had
+    // nearly reached it (N87 at 205 C: Br 0.003 T against Bsat 0.24 T), a loop no knee passes through. Against the
+    // 322 MAS materials that tabulate Bsat at 25 and 100 C, the law from the 25 C point predicts the 100 C value
+    // within 2.9 % (median; 17.7 % 90th percentile), where holding was 27 % and a straight line 23 %. The exponent is
+    // the mean-field one, not fitted. At and above Curie there is no saturation flux density: refused below.
+    // ABT #2235: below its first point, and above its last for a material with no Curie temperature, the
+    // table is extrapolated as before (interp() runs its end slope), with a WARNING whatever the flag. data is
+    // sorted by temperature (one point per temperature).
+    const bool pastDataTowardsCurie = coreMaterial.get_curie_temperature() && temperature > data.back().first &&
+                                      data.back().first < coreMaterial.get_curie_temperature().value();
+    double saturationMagneticFluxDensity;
+    if (pastDataTowardsCurie) {
+        const double curieTemperature = coreMaterial.get_curie_temperature().value();
+        if (temperature >= curieTemperature) {
+            throw MaterialException(ErrorCode::MATERIAL_INVALID_PROPERTY,
+                                    "Material " + coreMaterial.get_name() + " is not ferromagnetic at or above its Curie temperature (" +
+                                        format_significant(curieTemperature) + " C): it has no saturation flux density at " +
+                                        format_significant(temperature) + " C",
+                                    coreMaterial.get_name());
+        }
+        saturationMagneticFluxDensity = data.back().second * std::sqrt((curieTemperature - temperature) / (curieTemperature - data.back().first));
+    }
+    else {
+        warn_if_material_temperature_outside_data(coreMaterial.get_name(), "saturation flux density", data.front().first,
+                                                 data.back().first, temperature);
+        saturationMagneticFluxDensity = interp(data, temperature);
+    }
     // A material's saturation flux density is positive. Where the extrapolated table reaches zero or below
     // (A10, DN100H above 200 C) it says nothing physical: that is refused whatever the flag, not clamped.
     if (!(saturationMagneticFluxDensity > 0)) {

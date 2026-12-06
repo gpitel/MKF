@@ -63,7 +63,7 @@ namespace {
     }
 
 
-    TEST_CASE("Test_Magnetic_Field_Frequencies", "[physical-model][magnetic-field][smoke-test]") {
+    TEST_CASE("Test_Magnetic_Field_Frequencies", "[physical-model][magnetic-field]") {
         numberTurns = {2};
         numberParallels = {1};
         turnsRatios = {};
@@ -94,7 +94,7 @@ namespace {
         settings.reset();
     }
 
-    TEST_CASE("Test_Magnetic_Field_One_Turn_Round", "[physical-model][magnetic-field][smoke-test]") {
+    TEST_CASE("Test_Magnetic_Field_One_Turn_Round", "[physical-model][magnetic-field]") {
 
         numberTurns = {1};
         numberParallels = {1};
@@ -166,7 +166,7 @@ namespace {
         settings.reset();
     }
 
-    TEST_CASE("Test_Magnetic_Field_Two_Turns_Round_Same_Current", "[physical-model][magnetic-field][smoke-test]") {
+    TEST_CASE("Test_Magnetic_Field_Two_Turns_Round_Same_Current", "[physical-model][magnetic-field]") {
         numberTurns = {2};
         numberParallels = {1};
         turnsRatios = {};
@@ -204,7 +204,7 @@ namespace {
         settings.reset();
     }
 
-    TEST_CASE("Test_Magnetic_Field_Two_Turns_Round_Opposite_Current", "[physical-model][magnetic-field][smoke-test]") {
+    TEST_CASE("Test_Magnetic_Field_Two_Turns_Round_Opposite_Current", "[physical-model][magnetic-field]") {
         numberTurns = {1, 1};
         numberParallels = {1, 1};
         turnsRatios = {1};
@@ -242,7 +242,7 @@ namespace {
         settings.reset();
     }
 
-    TEST_CASE("Test_Magnetic_Field_Two_Turns_Round_Opposite_Current_Lammeraner", "[physical-model][magnetic-field][smoke-test]") {
+    TEST_CASE("Test_Magnetic_Field_Two_Turns_Round_Opposite_Current_Lammeraner", "[physical-model][magnetic-field]") {
         numberTurns = {1, 1};
         numberParallels = {1, 1};
         turnsRatios = {1};
@@ -289,7 +289,7 @@ namespace {
         settings.reset();
     }
 
-    TEST_CASE("Test_Magnetic_Image_Method", "[physical-model][magnetic-field][smoke-test]") {
+    TEST_CASE("Test_Magnetic_Image_Method", "[physical-model][magnetic-field]") {
         gapping = OpenMagneticsTesting::get_residual_gap();
         coreShape = "P 9/5";
         std::vector<int64_t> numberTurns = {1};
@@ -347,7 +347,7 @@ namespace {
     }
 
 
-    TEST_CASE("Test_Magnetic_Field_One_Turn_Rectangular", "[physical-model][magnetic-field][smoke-test]") {
+    TEST_CASE("Test_Magnetic_Field_One_Turn_Rectangular", "[physical-model][magnetic-field]") {
         numberTurns = {1};
         numberParallels = {1};
         turnsRatios = {};
@@ -436,7 +436,7 @@ namespace {
     }
 
 
-    TEST_CASE("Test_Magnetic_Field_One_Turn_Foil", "[physical-model][magnetic-field][smoke-test]") {
+    TEST_CASE("Test_Magnetic_Field_One_Turn_Foil", "[physical-model][magnetic-field]") {
         numberTurns = {1};
         numberParallels = {1};
         turnsRatios = {};
@@ -529,7 +529,7 @@ namespace {
     // and each foil turn is a strip that screens the field crossing it -- the wall correction too, split by the wall it
     // answers. At 10 Hz a foil barely screens (W t / (pi delta^2) ~ 1e-4), so it must read the field of the same turns
     // as rectangles (no strips); at 1 MHz the field between two foils is the screened one, and differs.
-    TEST_CASE("Test_Magnetic_Field_Foil_Screening_On_A_Round_Post", "[physical-model][magnetic-field][axisymmetric]") {
+    TEST_CASE("Test_Magnetic_Field_Foil_Screening_On_A_Round_Post", "[physical-model][magnetic-field][axisymmetric]" "[smoke-test]") {
         auto fieldBetweenFoils = [&](WireType wireType, double testFrequency) {
             numberTurns = {3};
             numberParallels = {1};
@@ -617,7 +617,7 @@ namespace {
     // so the field is parallel to them and set only by the ampere-turns enclosed — H = MMF / b,
     // with no distance dependence at all. These assertions pin exactly that, because it is what
     // separates his model from the 2D ones next to it.
-    TEST_CASE("Test_Magnetic_Field_Dowell_Staircase", "[physical-model][magnetic-field][dowell]") {
+    TEST_CASE("Test_Magnetic_Field_Dowell_Staircase", "[physical-model][magnetic-field][dowell]" "[smoke-test]") {
         settings.reset();
         auto model = MagneticField::factory(MagneticFieldStrengthModels::DOWELL);
         REQUIRE(model != nullptr);
@@ -1191,7 +1191,7 @@ namespace {
     // (one and two mirror cells agree) and just inside a gapless wall the tangential H is that wall's ferrite sheet.
     // ABT #2267: LAMMERANER's finite-turn-length factor L / hypot(L, d) is the conductor's own; an image (label "image",
     // the core's reply) keeps the pure 2-D field I / (2 pi d), so the image lattice stays neutral with the wall sheets.
-    TEST_CASE("Test_Magnetic_Field_Lammeraner_Images_Are_Two_Dimensional", "[physical-model][magnetic-field][mmf-boundary]") {
+    TEST_CASE("Test_Magnetic_Field_Lammeraner_Images_Are_Two_Dimensional", "[physical-model][magnetic-field][mmf-boundary]" "[smoke-test]") {
         MagneticFieldStrengthLammeranerModel model;
         const double turnLength = 0.02;
         const double distance = 0.01;
@@ -1304,7 +1304,7 @@ namespace {
 // centre post's two faces. They used to coincide at x = 0 with opposite currents and cancel, so every
 // central gap returned exactly zero. Beside the post's +x face the field must point the way Roshen's
 // mouth field does (both are a positive gap MMF's fringing field there).
-TEST_CASE("Sullivan fringing field of a central-leg gap is not zero", "[physical-model][magnetic-field][fringing][abt-1466]") {
+TEST_CASE("Sullivan fringing field of a central-leg gap is not zero", "[physical-model][magnetic-field][fringing][abt-1466]" "[smoke-test]") {
     settings.reset();
     auto core = OpenMagneticsTesting::get_quick_core("E 42/21/15", OpenMagneticsTesting::get_ground_gap(1e-3), 1, "3C97");
     std::optional<CoreGap> mainGap;
@@ -1398,7 +1398,7 @@ TEST_CASE("Test_Axisymmetric_Window_Gap_Mouth_Is_Met_On_The_Post_Face", "[physic
     CHECK_THAT(window.correction_field(correction, 11.35e-3 - 2e-6, 5e-3).second, Catch::Matchers::WithinRel(1000.0 * 0.82e-3 / 22e-3, 0.05));
 }
 
-TEST_CASE("Test_Gmres_Batch_Throws_When_The_Operator_Returns_NaN", "[magnetic-field][gmres]") {
+TEST_CASE("Test_Gmres_Batch_Throws_When_The_Operator_Returns_NaN", "[magnetic-field][gmres]" "[smoke-test]") {
     // ABT #2384: an operator product that is NaN passed "nextNorm != 0" but not "nextNorm > 0", so the next Arnoldi step
     // read a basis vector that was never stored (an out-of-bounds read, seen as a crash in the WASM engine). It must throw.
     using Complex = std::complex<double>;
@@ -1415,4 +1415,150 @@ TEST_CASE("Test_Gmres_Batch_Throws_When_The_Operator_Returns_NaN", "[magnetic-fi
     CHECK_THROWS_AS(OpenMagnetics::solve_gmres_batch(apply, identity, rightHandSides, 1e-10, 10, 100), OpenMagnetics::NaNResultException);
 }
 
+
+// ABT #2594 (Quicksilver): a hierarchical matrix whose pure parts are built on several threads (EntryPurity) is the same,
+// bit for bit, as one built in order on one thread: its products, the impure entries' order-dependent values, and which
+// exception an entry throws.
+namespace {
+std::vector<std::array<double, 2>> purity_test_points(size_t count) {
+    std::vector<std::array<double, 2>> points;
+    uint64_t state = 0x2594;
+    auto next = [&state]() {
+        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+        return static_cast<double>(state >> 11) / 9007199254740992.0;
+    };
+    for (size_t index = 0; index < count; ++index) {
+        points.push_back({next() * 0.05, next() * 0.02});
+    }
+    return points;
+}
+std::vector<std::complex<double>> purity_test_product(const OpenMagnetics::HierarchicalMatrix& matrix) {
+    std::vector<std::complex<double>> x(matrix.columns());
+    for (size_t column = 0; column < x.size(); ++column) {
+        x[column] = std::complex<double>(std::sin(static_cast<double>(column)), std::cos(0.5 * static_cast<double>(column)));
+    }
+    std::vector<std::complex<double>> y(matrix.rows(), 0.0);
+    matrix.multiply_add(x, y);
+    return y;
+}
 }  // namespace
+
+TEST_CASE("Hierarchical matrix: pure parts built on threads give the matrix built in order", "[hierarchical-matrix][parallel][abt-2594]") {
+    const auto points = purity_test_points(700);
+    const size_t memoRows = 60;
+    // Entries of rows and columns below memoRows go through a first-evaluated-wins memo keyed by a rounded distance, as
+    // conductorMeanLog does: their values depend on the order they are evaluated in.
+    auto build = [&](bool withPurity) {
+        std::map<int64_t, double> memo;
+        auto entry = [&](size_t row, size_t column) {
+            const double dx = points[row][0] - points[column][0];
+            const double dy = points[row][1] - points[column][1];
+            const double distance = std::sqrt(dx * dx + dy * dy) + 1e-4;
+            if (row < memoRows && column < memoRows) {
+                const auto key = static_cast<int64_t>(std::llround(distance * 1e3));
+                auto found = memo.find(key);
+                if (found != memo.end()) {
+                    return found->second;
+                }
+                const double value = -std::log(distance) + 1e-9 * static_cast<double>(row);
+                memo.emplace(key, value);
+                return value;
+            }
+            return -std::log(distance);
+        };
+        std::optional<OpenMagnetics::HierarchicalMatrix::EntryPurity> purity;
+        if (withPurity) {
+            purity.emplace();
+            purity->impureRows.assign(points.size(), 0);
+            purity->impureColumns.assign(points.size(), 0);
+            for (size_t index = 0; index < memoRows; ++index) {
+                purity->impureRows[index] = 1;
+                purity->impureColumns[index] = 1;
+            }
+        }
+        return OpenMagnetics::HierarchicalMatrix(points, points, entry, 1e-6, {}, purity);
+    };
+    const auto inOrder = purity_test_product(build(false));
+    // One thread (Settings::set_maximum_threads(1)) builds the same matrix as several; no thread at all is refused.
+    auto& settings = OpenMagnetics::Settings::GetInstance();
+    const size_t threads = settings.get_maximum_threads();
+    CHECK_THROWS_AS(settings.set_maximum_threads(0), OpenMagnetics::InvalidInputException);
+    CHECK(settings.get_maximum_threads() == threads);
+    settings.set_maximum_threads(1);
+    const auto oneThread = purity_test_product(build(true));
+    settings.set_maximum_threads(threads);
+    CHECK(oneThread == inOrder);
+    for (int repeat = 0; repeat < 3; ++repeat) {
+        const auto shared = purity_test_product(build(true));
+        REQUIRE(shared.size() == inOrder.size());
+        size_t different = 0;
+        for (size_t row = 0; row < shared.size(); ++row) {
+            if (shared[row] != inOrder[row]) {
+                ++different;
+            }
+        }
+        CHECK(different == 0);
+    }
+
+    // Several self entries throw (every self entry is evaluated: it lies in a dense block): the one the build in order
+    // meets first throws, whichever thread reaches another first.
+    auto first_exception = [&](bool withPurity) {
+        auto entry = [&](size_t row, size_t column) {
+            if (row == column && (row == 5 || row == 200 || row == 400 || row == 650)) {
+                throw OpenMagnetics::CalculationException(OpenMagnetics::ErrorCode::CALCULATION_INVALID_RESULT, "entry " + std::to_string(row));
+            }
+            const double dx = points[row][0] - points[column][0];
+            const double dy = points[row][1] - points[column][1];
+            return -std::log(std::sqrt(dx * dx + dy * dy) + 1e-4);
+        };
+        std::optional<OpenMagnetics::HierarchicalMatrix::EntryPurity> purity;
+        if (withPurity) {
+            purity = OpenMagnetics::HierarchicalMatrix::EntryPurity{std::vector<char>(points.size(), 0), std::vector<char>(points.size(), 0)};
+        }
+        try {
+            OpenMagnetics::HierarchicalMatrix(points, points, entry, 1e-6, {}, purity);
+        }
+        catch (const OpenMagnetics::CalculationException& exception) {
+            return std::string(exception.what());
+        }
+        return std::string("nothing thrown");
+    };
+    const auto expected = first_exception(false);
+    REQUIRE(expected != "nothing thrown");
+    for (int repeat = 0; repeat < 5; ++repeat) {
+        CHECK(first_exception(true) == expected);
+    }
+}
+}  // namespace
+
+// ABT #2478 (Alf, 2026-11-30): a stored layout with two turns at one position (a file edited by hand) made the
+// parallel current split stop with the ring kernel's arithmetic, "Axisymmetric window: flux of a ring through
+// itself" (CALCULATION_INVALID_RESULT). MKF names the two turns instead, with its own ErrorCode.
+TEST_CASE("Parallel current split names two turns at one position", "[physical-model][magnetic-field][parallel-current-split][abt-2478]") {
+    settings.reset();
+    clear_databases();
+    const std::string shapeName = "PQ 35/35";
+    auto coil = OpenMagneticsTesting::get_quick_coil({6}, {2}, shapeName);
+    auto core = OpenMagneticsTesting::get_quick_core(shapeName, OpenMagneticsTesting::get_ground_gap(0.0005));
+    OpenMagnetics::Magnetic magnetic;
+    magnetic.set_core(core);
+    magnetic.set_coil(coil);
+    REQUIRE(AxisymmetricWindow::applies(magnetic.get_core(), magnetic.get_coil()));
+    auto inputs = OpenMagnetics::Inputs::create_quick_operating_point_only_current(100000, 100e-6, 25, WaveformLabel::TRIANGULAR, 10, 0.5, 0);
+    REQUIRE_NOTHROW(MagneticField::calculate_parallel_current_split(magnetic, inputs.get_operating_point(0), 25));
+
+    auto turns = magnetic.get_coil().get_turns_description().value();
+    REQUIRE(turns.size() == 12);
+    turns[1].set_coordinates(turns[0].get_coordinates());
+    magnetic.get_mutable_coil().set_turns_description(turns);
+    try {
+        MagneticField::calculate_parallel_current_split(magnetic, inputs.get_operating_point(0), 25);
+        FAIL("two turns at one position must be refused");
+    }
+    catch (const CoincidentTurnsException& exception) {
+        CHECK(exception.code() == ErrorCode::COIL_COINCIDENT_TURNS);
+        const std::string message = exception.what();
+        CHECK(message.find(turns[0].get_name()) != std::string::npos);
+        CHECK(message.find(turns[1].get_name()) != std::string::npos);
+    }
+}

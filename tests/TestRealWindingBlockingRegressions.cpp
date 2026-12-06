@@ -405,7 +405,7 @@ TEST_CASE("Real winding on axially stacked sections: local terminals, outside se
 // neighbouring sections; everything else stays as stored. Primary here is 0.5 mm round wire, so the
 // primary sections have height to give.
 TEST_CASE("magnetic_autocomplete keeps stored heights of axially stacked sections through the real-winding re-wind (ABT #1487)",
-          "[constructive-model][coil][real-winding][abt1487]") {
+          "[constructive-model][coil][real-winding][abt1487]" "[smoke-test]") {
     auto& settings = OpenMagnetics::Settings::GetInstance();
     auto heights = [](const OpenMagnetics::Coil& coil) {
         std::vector<std::pair<std::string, double>> result;
@@ -890,6 +890,21 @@ TEST_CASE("Real winding: re-winds start from the split that fit (ABT #1496)",
         settings.reset();
         settings.set_coil_use_real_winding_geometry(true);
         INFO(name);
+        if (name == "catalogue_missing_turns.json") {
+            // ABT #2899: expected outcome changed with Alf's approval (2026-12-05); the design is unchanged. A
+            // stored sections[].numberLayers is a forced layer count, and a forced count that does not fit is
+            // refused with COIL_FORCED_LAYERS_DO_NOT_FIT. This design stores 1 layer for a section of 11 turns,
+            // which needs 12.58 mm in a 12.446 mm window, so it is refused instead of re-split.
+            try {
+                autocomplete_stored_design(name);
+                FAIL("a stored layer count that does not fit its window was wound");
+            }
+            catch (const OpenMagnetics::OpenMagneticsException& e) {
+                INFO(e.what());
+                CHECK(e.code() == OpenMagnetics::ErrorCode::COIL_FORCED_LAYERS_DO_NOT_FIT);
+            }
+            continue;
+        }
         auto magnetic = autocomplete_stored_design(name);
         auto& coil = magnetic.get_mutable_coil();
         REQUIRE(coil.get_turns_description());
@@ -915,6 +930,101 @@ TEST_CASE("Real winding: an interior section takes its own whole layers when the
     INFO(coil.get_last_fit_failure());
     CHECK(coil.are_turns_inside_winding_window());
     CHECK(coil.are_sections_and_layers_fitting());
+    settings.reset();
+}
+
+// ABT #2910: a level terminal lead passes the return run (Z dragback) of another winding's layer where the layer's
+// last turn arrives into that return. The lead's row must clear that last wrap AS IT STANDS at the lead's lane: on a
+// flat face the wrap is its turn's advance x lane / (its OWN path) off the return's start, and its own path is the
+// wrap as it is wound and drawn: the turn's stored length plus the rides that lengthen its two lateral faces
+// (ConnectionLayout::ride_at on either side, the model of Coil::terminal_turn_path). The level-row judge took the LEAD's
+// turn path for that climb, so on abt1194_interleaved_nfilar_e16 (the Primary's exit lead at lane 0.622 mm, its turn's
+// path 63.97 mm; the Secondary's turn 16, 62.92 mm stored + 3.33 mm of rides = 66.26 mm, 0.792 mm of advance) it read
+// 190 nm of room where the lead's row stood 75 nm inside the wrap, and MVB++'s enamel gate refused the drawing by
+// 99.5 nm. Every exit lead that runs past a return's source layer on its own side of the crossing is measured here.
+TEST_CASE("Real winding: a level exit lead clears the last wrap of the turn a return run leaves, at that turn's own climb (ABT #2910)",
+          "[constructive-model][coil][real-winding][abt2910]") {
+    auto& settings = OpenMagnetics::Settings::GetInstance();
+    settings.reset();
+    settings.set_coil_use_real_winding_geometry(true);
+    auto magnetic = autocomplete_stored_design("abt1194_interleaved_nfilar_e16.json");
+    auto& coil = magnetic.get_mutable_coil();
+    REQUIRE(coil.is_real_winding_blocking_applied());
+    REQUIRE(coil.get_turns_description());
+    const auto turns = coil.get_turns_description().value();
+    const auto layout = coil.get_connection_layout();
+    const double contact = 2e-9;   // MKF's 1 nm grid: a pair at exact touch may overlap by one cell per box
+    size_t measured = 0;
+    bool ridden = false;
+    for (const auto& lead : layout.routes) {
+        if (lead.kind != OpenMagnetics::ConnectionKind::TERMINAL_EXIT || !lead.exitSlot || lead.waypoints.size() < 2) {
+            continue;
+        }
+        for (const auto& finding : lead.findings) {
+            INFO(finding.witness);
+            CHECK(finding.kind != OpenMagnetics::LeadFindingKind::LEVEL_ROW_CLASH);
+        }
+        const double lane = lead.exitSlot.value();
+        const double row = lead.waypoints.back().at(1);
+        const double runFrom = std::min(lead.waypoints.at(lead.waypoints.size() - 2).at(0), lead.waypoints.back().at(0));
+        const double runTo = std::max(lead.waypoints.at(lead.waypoints.size() - 2).at(0), lead.waypoints.back().at(0));
+        std::optional<double> leadSize;
+        for (const auto& turn : turns) {
+            if (turn.get_winding() == lead.winding && turn.get_parallel() == lead.parallel) {
+                leadSize = turn.get_dimensions().value().at(0);
+            }
+        }
+        REQUIRE(leadSize);
+        for (const auto& dragback : layout.routes) {
+            if (dragback.kind != OpenMagnetics::ConnectionKind::Z_DRAGBACK || dragback.side != lead.side || !dragback.dragbackAlongFace ||
+                (dragback.winding == lead.winding && dragback.parallel == lead.parallel)) {
+                continue;
+            }
+            // the lead's run passes the source layer's radius, at or beyond the return's lane on the side its last wrap arrives from
+            const double sourceRadius = dragback.waypoints.front().at(0);
+            const auto [dragFrom, dragTo] = dragback.dragbackAlongFace.value();
+            if (!(lane > 0) || !(dragFrom > 0) || lane + leadSize.value() / 2 <= dragFrom + contact) {
+                continue;
+            }
+            std::string sourceName = dragback.fromTurn;
+            REQUIRE(sourceName.size() > 7);
+            REQUIRE(sourceName.compare(sourceName.size() - 7, 7, "_ending") == 0);
+            sourceName.resize(sourceName.size() - 7);
+            std::optional<size_t> source;
+            for (size_t t = 0; t < turns.size(); ++t) {
+                if (turns[t].get_name() == sourceName) {
+                    source = t;
+                }
+            }
+            REQUIRE(source);
+            const auto& sourceTurn = turns[source.value()];
+            const double sourceSize = sourceTurn.get_dimensions().value().at(0);
+            if (runTo + leadSize.value() / 2 <= sourceRadius - sourceSize / 2 || runFrom - leadSize.value() / 2 >= sourceRadius + sourceSize / 2) {
+                continue;
+            }
+            std::optional<double> advance;
+            for (size_t n = source.value(); n-- > 0 && !advance;) {
+                if (turns[n].get_winding() == sourceTurn.get_winding() && turns[n].get_parallel() == sourceTurn.get_parallel()) {
+                    advance = sourceTurn.get_coordinates().at(1) - turns[n].get_coordinates().at(1);
+                }
+            }
+            REQUIRE(advance);
+            REQUIRE(sourceTurn.get_length() > 0);
+            // the wrap's own path: its stored length and the rides its two lateral faces take at its radius
+            const double rides = 2 * layout.ride_at(sourceRadius, dragback.side) + 2 * layout.ride_at(sourceRadius, 1 - dragback.side);
+            const double wrapPath = sourceTurn.get_length() + rides;
+            // where the source turn's last wrap stands at the lead's lane: the return's start, less its advance over the lane
+            const double wrapAtLane = dragback.waypoints.front().at(1) - advance.value() * lane / wrapPath;
+            INFO("exit lead of " << lead.winding << " parallel " << lead.parallel << " (lane " << lane * 1e3 << " mm, row " << row * 1e3
+                 << " mm) past the last wrap of '" << sourceName << "' (" << wrapAtLane * 1e3 << " mm at that lane; its path "
+                 << wrapPath * 1e3 << " mm, of which rides " << rides * 1e3 << " mm)");
+            ridden = ridden || rides > 0;
+            CHECK(std::abs(wrapAtLane - row) >= (leadSize.value() + sourceSize) / 2 - contact);
+            ++measured;
+        }
+    }
+    CHECK(measured > 0);   // the fixture holds such a pair: the Primary's exit past the Secondary's outer-section return
+    CHECK(ridden);         // and that return's source turn rides: its path is longer than its stored length
     settings.reset();
 }
 
@@ -1198,7 +1308,7 @@ TEST_CASE("Real winding under squish: a stated layout whose layers cannot close 
 // i.e. turn 0 plus its closing station. Now it takes 2 turns too and pushes its closing station out past the
 // window, reported like the others'. 11 turns: layers 0-4 carry 2 each, the last layer the 1 left.
 TEST_CASE("Real winding under squish: an overflowing stated layout fills its first layer like the grown ones",
-          "[constructive-model][coil][real-winding][magnetic-autocomplete][abt-2096]") {
+          "[constructive-model][coil][real-winding][magnetic-autocomplete][abt-2096]" "[smoke-test]") {
     auto& settings = OpenMagnetics::Settings::GetInstance();
     settings.reset();
     settings.set_coil_use_real_winding_geometry(true);
@@ -1553,7 +1663,7 @@ std::vector<std::string> judge_foil_leads_with_a_wide_bend(OpenMagnetics::Coil& 
 }  // namespace
 
 TEST_CASE("Real winding: a foil end's stated lead conductor is judged for a tangential exit like any lead (ABT #1496)",
-          "[constructive-model][coil][real-winding][foil][abt1496]") {
+          "[constructive-model][coil][real-winding][foil][abt1496]" "[smoke-test]") {
     // A foil used to be exempt -- its sheet ends in a tab, not in a bent wire -- but a STATED lead
     // conductor is a bent wire like any other (Alf, 2026-10-11), so its bend is judged: with a bend
     // that cannot fit, it leaves tangentially or the wind is refused for the tangent reason. A
@@ -1966,7 +2076,7 @@ std::vector<LayerLink> primary_layer_links(OpenMagnetics::Magnetic& magnetic) {
 }  // namespace
 
 TEST_CASE("Real winding: a Z dragback returns across its layer, a U link does not (one parallel per section)",
-          "[constructive-model][coil][real-winding][winding-order]") {
+          "[constructive-model][coil][real-winding][winding-order]" "[smoke-test]") {
     auto& settings = OpenMagnetics::Settings::GetInstance();
     settings.reset();
 

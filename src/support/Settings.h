@@ -137,6 +137,8 @@ class Settings
         bool _painterLogarithmicScale = false;
         bool _painterIncludeFringing = true;
         bool _painterDrawSpacer = true;
+        // ABT #2747: draw the whole cross-section (the -x half too) with ideal winding as well. Keep in sync with reset().
+        bool _painterWholeSection = false;
         bool _painterSimpleLitz = true;
         bool _painterAdvancedLitz = false;
         std::optional<double> _painterMaximumValueColorbar = std::nullopt;
@@ -186,6 +188,10 @@ class Settings
         size_t _magneticFieldNumberPointsX = 25;
         size_t _magneticFieldNumberPointsY = 50;
         int _magneticFieldMirroringDimension;
+        // Threads one calculation may use, the calling one included (the width-cell split's operator builds and bands,
+        // HierarchicalMatrix). 1: no thread is started. It never changes a result, only how fast it comes, so it is
+        // not part of the fingerprint. A caller that already spreads its work over the cores sets 1.
+        size_t _maximumThreads = 8;
         // Image lattice of the rectangular-window field models (CoilMesherCenterModel). false: images
         // m, n in [-M, M] (M = mirroring dimension), the historical lattice used by the loss models.
         // true: M complete 2A x 2B mirror cells on each side, m, n in [-2M-1, 2M] (ABT #1240).
@@ -211,6 +217,11 @@ class Settings
         bool _coreAdviserIncludeMargin = false;
         bool _coreAdviserEnableIntermediatePruning = true;
         size_t _coreAdviserMaximumMagneticsAfterFiltering;
+        // Threads the core-loss network fit of a circuit export may use (ABT #2522). The fit's starts run on up to this many
+        // threads, the calling one included; 1 runs them on the calling thread. Default 1: a worker thread starts with
+        // default Settings, so a caller that already runs exports in parallel is never oversubscribed, and builds without
+        // threads (WASM) never start one. The result does not depend on it (the starts are reduced in their fixed order).
+        size_t _circuitSimulatorCoreNetworkFitThreads;
         // Design mode gates on temperature by default: an advised design that runs hotter than
         // the limit is not viable, and returning it as if it were was ABT #1412. The limit is the
         // design requirements' operatingTemperature (its maximum) when the inputs give one, else
@@ -337,9 +348,10 @@ class Settings
 
         bool _coilEnableUserWindingLossesModels = false;
 
-        // Circuit simulator export settings (LADDER=0, ANALYTICAL=1, FRACPOLE=2, AUTO=3)
-        int _circuitSimulatorCurveFittingMode = 0;  // Default to LADDER
-        std::optional<std::map<std::string, double>> _circuitSimulatorFracpoleOptions;
+        // Circuit simulator curve-fitting mode, a CircuitSimulatorExporterCurveFittingModes value read when an export asks for AUTO:
+        // ANALYTICAL=0 (the default), LADDER=1, ROSANO=3, ROSANO_RLC=4. A stored 2 (was FRACPOLE, removed with ABT #2522), 5 (AUTO
+        // cannot resolve to itself) or any other value throws UNSUPPORTED_CURVE_FITTING_MODE.
+        int _circuitSimulatorCurveFittingMode = 0;
         
         // Circuit simulator saturation modeling (false = linear inductor, true = saturating inductor)
         bool _circuitSimulatorIncludeSaturation = false;  // Default to linear (no saturation)
@@ -361,6 +373,11 @@ class Settings
         // Simba/Plecs keep the linear ladder. Default to disabled.
         bool _circuitSimulatorIncludeSteinmetzCoreLoss = false;
 
+        // ABT #2522: emit the behavioural (large-signal) core-loss element where the material has no linear core-loss
+        // network, or a network that carries only the eddy-current part of its loss (BehaviouralCoreLossStatus), in all
+        // five exporters. The netlist states the element's status either way.
+        bool _circuitSimulatorAutomaticBehaviouralCoreLoss = true;
+
         // Circuit simulator core loss topology (0=RIDLEY RL stages, 1=ROSANO R/RL/RLC branches)
         int _circuitSimulatorCoreLossTopology = 1;  // Default to ROSANO
 
@@ -370,6 +387,7 @@ class Settings
         std::string _preferredCoreMaterialPowderManufacturer = "Micrometals";
 
         bool _coreCrossReferencerAllowDifferentCoreMaterialType = false;
+        bool _useProprietaryMaterials = false;
 
     public:
         bool _debug = false;
@@ -513,6 +531,11 @@ class Settings
         bool get_painter_draw_spacer() const;
         void set_painter_draw_spacer(bool value);
 
+        // ABT #2747: the Painter draws the WHOLE cross-section (the -x half too), also with ideal winding.
+        // Off by default: the ideal-winding drawing is the +x half, as before.
+        bool get_painter_whole_section() const;
+        void set_painter_whole_section(bool value);
+
         bool get_painter_simple_litz() const;
         void set_painter_simple_litz(bool value);
 
@@ -635,6 +658,9 @@ class Settings
 
         int get_magnetic_field_mirroring_dimension() const;
         void set_magnetic_field_mirroring_dimension(int value);
+        size_t get_maximum_threads() const;
+        // Throws for 0: a calculation runs on at least the calling thread.
+        void set_maximum_threads(size_t value);
 
         bool get_magnetic_field_mirroring_complete_cells() const;
         void set_magnetic_field_mirroring_complete_cells(bool value);
@@ -662,6 +688,8 @@ class Settings
 
         size_t get_core_adviser_maximum_magnetics_after_filtering() const;
         void set_core_adviser_maximum_magnetics_after_filtering(size_t value);
+        size_t get_circuit_simulator_core_network_fit_threads() const;
+        void set_circuit_simulator_core_network_fit_threads(size_t value);
 
         bool   get_core_adviser_enable_temperature_filter() const;
         void   set_core_adviser_enable_temperature_filter(bool value);
@@ -758,6 +786,11 @@ class Settings
         bool get_core_cross_referencer_allow_different_core_material_type() const;
         void set_core_cross_referencer_allow_different_core_material_type(bool value);
 
+        // Proprietary core materials (Defaults::proprietaryCoreMaterialManufacturers) are for hand use only: off,
+        // advisers and cross-referencers never pick them; on, they compete like any other material.
+        bool get_use_proprietary_materials() const;
+        void set_use_proprietary_materials(bool value);
+
         // Centralized model configuration getters/setters
         MagneticFieldStrengthModels get_magnetic_field_strength_model() const;
         void set_magnetic_field_strength_model(MagneticFieldStrengthModels value);
@@ -795,8 +828,6 @@ class Settings
         // Circuit simulator export settings
         int get_circuit_simulator_curve_fitting_mode() const;
         void set_circuit_simulator_curve_fitting_mode(int value);
-        std::optional<std::map<std::string, double>> get_circuit_simulator_fracpole_options() const;
-        void set_circuit_simulator_fracpole_options(std::optional<std::map<std::string, double>> value);
         bool get_circuit_simulator_include_saturation() const;
         void set_circuit_simulator_include_saturation(bool value);
         
@@ -808,6 +839,9 @@ class Settings
 
         bool get_circuit_simulator_include_steinmetz_core_loss() const;
         void set_circuit_simulator_include_steinmetz_core_loss(bool value);
+
+        bool get_circuit_simulator_automatic_behavioural_core_loss() const;
+        void set_circuit_simulator_automatic_behavioural_core_loss(bool value);
 
         int get_circuit_simulator_core_loss_topology() const;
         void set_circuit_simulator_core_loss_topology(int value);

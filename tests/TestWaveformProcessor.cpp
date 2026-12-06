@@ -10,14 +10,18 @@
 #include "processors/WaveformProcessor.h"
 #include "processors/Inputs.h"
 #include "physical_models/MagneticField.h"
+#include "support/Exceptions.h"
 #include "json.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <magic_enum.hpp>
 #include <chrono>
+#include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <vector>
 
@@ -25,7 +29,7 @@ using json = nlohmann::json;
 using namespace MAS;
 using namespace OpenMagnetics;
 
-TEST_CASE("Test_Get_Duty_Cycle_Triangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Get_Duty_Cycle_Triangular", "[processor][waveform-processor]") {
     json inputsJson;
 
     inputsJson["operatingPoints"] = json::array();
@@ -53,7 +57,7 @@ TEST_CASE("Test_Get_Duty_Cycle_Triangular", "[processor][waveform-processor][smo
     REQUIRE(dutyCycle == 0.25);
 }
 
-TEST_CASE("Test_Get_Duty_Cycle_Rectangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Get_Duty_Cycle_Rectangular", "[processor][waveform-processor]") {
     json inputsJson;
 
     inputsJson["operatingPoints"] = json::array();
@@ -83,7 +87,7 @@ TEST_CASE("Test_Get_Duty_Cycle_Rectangular", "[processor][waveform-processor][sm
     REQUIRE_THAT(0.75, Catch::Matchers::WithinAbs(dutyCycle, max_error * 0.75));
 }
 
-TEST_CASE("Test_Get_Duty_Cycle_Custom", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Get_Duty_Cycle_Custom", "[processor][waveform-processor]") {
     json inputsJson;
 
     inputsJson["operatingPoints"] = json::array();
@@ -112,7 +116,7 @@ TEST_CASE("Test_Get_Duty_Cycle_Custom", "[processor][waveform-processor][smoke-t
     REQUIRE(dutyCycle == 0.42);
 }
 
-TEST_CASE("Test_Try_Guess_Duty_Cycle", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Try_Guess_Duty_Cycle", "[processor][waveform-processor]") {
     double max_error = 0.1;
     double peakToPeak = 53.3333;
     double dutyCycle = 0.25;
@@ -154,7 +158,7 @@ TEST_CASE("Test_Try_Guess_Sinusoidal", "[processor][waveform-processor][smoke-te
     REQUIRE(magic_enum::enum_name(calculatedProcessed.get_label()) == magic_enum::enum_name(processed.get_label()));
 }
 
-TEST_CASE("Test_Try_Guess_Triangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Try_Guess_Triangular", "[processor][waveform-processor]") {
     double max_error = 0.1;
     double peakToPeak = 53.3333;
     double dutyCycle = 0.25;
@@ -180,7 +184,7 @@ TEST_CASE("Test_Try_Guess_Triangular", "[processor][waveform-processor][smoke-te
     REQUIRE(magic_enum::enum_name(calculatedProcessed.get_label()) == magic_enum::enum_name(processed.get_label()));
 }
 
-TEST_CASE("Test_Try_Guess_Unipolar_Triangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Try_Guess_Unipolar_Triangular", "[processor][waveform-processor]") {
     double max_error = 0.1;
     double peakToPeak = 53.3333;
     double dutyCycle = 0.25;
@@ -208,7 +212,7 @@ TEST_CASE("Test_Try_Guess_Unipolar_Triangular", "[processor][waveform-processor]
     REQUIRE(magic_enum::enum_name(calculatedProcessed.get_label()) == magic_enum::enum_name(processed.get_label()));
 }
 
-TEST_CASE("Test_Try_Guess_Unipolar_Rectangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Try_Guess_Unipolar_Rectangular", "[processor][waveform-processor]") {
     double max_error = 0.1;
     double peakToPeak = 53.3333;
     double dutyCycle = 0.25;
@@ -236,7 +240,7 @@ TEST_CASE("Test_Try_Guess_Unipolar_Rectangular", "[processor][waveform-processor
     REQUIRE(magic_enum::enum_name(calculatedProcessed.get_label()) == magic_enum::enum_name(processed.get_label()));
 }
 
-TEST_CASE("Test_Try_Guess_Rectangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Try_Guess_Rectangular", "[processor][waveform-processor]") {
     double max_error = 0.1;
     double peakToPeak = 53.3333;
     double dutyCycle = 0.25;
@@ -263,7 +267,7 @@ TEST_CASE("Test_Try_Guess_Rectangular", "[processor][waveform-processor][smoke-t
     REQUIRE(magic_enum::enum_name(calculatedProcessed.get_label()) == magic_enum::enum_name(processed.get_label()));
 }
 
-TEST_CASE("Test_Try_Guess_Bipolar_Rectangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Try_Guess_Bipolar_Rectangular", "[processor][waveform-processor]") {
     double max_error = 0.2;
     double peakToPeak = 53.3333;
     double dutyCycle = 0.5;
@@ -290,7 +294,7 @@ TEST_CASE("Test_Try_Guess_Bipolar_Rectangular", "[processor][waveform-processor]
     REQUIRE(magic_enum::enum_name(calculatedProcessed.get_label()) == magic_enum::enum_name(processed.get_label()));
 }
 
-TEST_CASE("Test_Try_Guess_Bipolar_Triangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Try_Guess_Bipolar_Triangular", "[processor][waveform-processor]") {
     double max_error = 0.2;
     double peakToPeak = 53.3333;
     double dutyCycle = 0.5;
@@ -317,7 +321,7 @@ TEST_CASE("Test_Try_Guess_Bipolar_Triangular", "[processor][waveform-processor][
     REQUIRE(magic_enum::enum_name(calculatedProcessed.get_label()) == magic_enum::enum_name(processed.get_label()));
 }
 
-TEST_CASE("Test_Try_Guess_Flyback_Primary", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Try_Guess_Flyback_Primary", "[processor][waveform-processor]") {
     double max_error = 0.1;
     double peakToPeak = 50;
     double dutyCycle = 0.25;
@@ -342,7 +346,7 @@ TEST_CASE("Test_Try_Guess_Flyback_Primary", "[processor][waveform-processor][smo
     REQUIRE(magic_enum::enum_name(calculatedProcessed.get_label()) == magic_enum::enum_name(processed.get_label()));
 }
 
-TEST_CASE("Test_Try_Guess_Flyback_Secondary", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Try_Guess_Flyback_Secondary", "[processor][waveform-processor]") {
     double max_error = 0.1;
     double peakToPeak = 50;
     double dutyCycle = 0.25;
@@ -367,7 +371,7 @@ TEST_CASE("Test_Try_Guess_Flyback_Secondary", "[processor][waveform-processor][s
     REQUIRE(magic_enum::enum_name(calculatedProcessed.get_label()) == magic_enum::enum_name(processed.get_label()));
 }
 
-TEST_CASE("Test_Sample_And_Compress_Sinusoidal", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Sample_And_Compress_Sinusoidal", "[processor][waveform-processor]") {
     Waveform waveform;
     std::vector<double> data;
     std::vector<double> time;
@@ -520,7 +524,7 @@ TEST_CASE("Test_Harmonics_Of_A_128_Point_Uniform_Axis_Spanning_No_Period_Throw",
     CHECK_THROWS(WaveformProcessor::calculate_harmonics_data(waveform, frequency, false));
 }
 
-TEST_CASE("Test_Sample_And_Compress_Rectangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Sample_And_Compress_Rectangular", "[processor][waveform-processor]") {
     Waveform waveform;
     waveform.set_data(std::vector<double>({-2.5, 7.5, 7.5, -2.5, -2.5}));
     waveform.set_time(std::vector<double>({0, 0, 0.0000025, 0.0000025, 0.00001}));
@@ -537,7 +541,7 @@ TEST_CASE("Test_Sample_And_Compress_Rectangular", "[processor][waveform-processo
     REQUIRE(magic_enum::enum_name(WaveformLabel::RECTANGULAR) == magic_enum::enum_name(guessedLabel));
 }
 
-TEST_CASE("Test_Sample_And_Compress_Triangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Sample_And_Compress_Triangular", "[processor][waveform-processor]") {
     Waveform waveform;
     waveform.set_data(std::vector<double>({-5, 5, -5}));
     waveform.set_time(std::vector<double>({0, 0.0000025, 0.00001}));
@@ -554,7 +558,7 @@ TEST_CASE("Test_Sample_And_Compress_Triangular", "[processor][waveform-processor
     REQUIRE(magic_enum::enum_name(WaveformLabel::TRIANGULAR) == magic_enum::enum_name(guessedLabel));
 }
 
-TEST_CASE("Test_Sample_And_Compress_Unipolar_Triangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Sample_And_Compress_Unipolar_Triangular", "[processor][waveform-processor]") {
     Waveform waveform;
     waveform.set_data(std::vector<double>({10, 60, 10, 10}));
     waveform.set_time(std::vector<double>({0, 0.0000025, 0.0000025, 0.00001}));
@@ -571,7 +575,7 @@ TEST_CASE("Test_Sample_And_Compress_Unipolar_Triangular", "[processor][waveform-
     REQUIRE(magic_enum::enum_name(WaveformLabel::UNIPOLAR_TRIANGULAR) == magic_enum::enum_name(guessedLabel));
 }
 
-TEST_CASE("Test_Sample_And_Compress_Unipolar_Rectangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Sample_And_Compress_Unipolar_Rectangular", "[processor][waveform-processor]") {
     Waveform waveform;
     waveform.set_data(std::vector<double>({10, 60, 60, 10, 10}));
     waveform.set_time(std::vector<double>({0, 0, 0.0000025, 0.0000025, 0.00001}));
@@ -588,7 +592,7 @@ TEST_CASE("Test_Sample_And_Compress_Unipolar_Rectangular", "[processor][waveform
     REQUIRE(magic_enum::enum_name(WaveformLabel::UNIPOLAR_RECTANGULAR) == magic_enum::enum_name(guessedLabel));
 }
 
-TEST_CASE("Test_Sample_And_Compress_Bipolar_Rectangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Sample_And_Compress_Bipolar_Rectangular", "[processor][waveform-processor]") {
     Waveform waveform;
     waveform.set_data(std::vector<double>({0, 0, 25, 25, 0, 0, -25, -25, 0, 0}));
     waveform.set_time(std::vector<double>({0, 1.25e-6, 1.25e-6, 3.75e-6, 3.75e-6, 6.25e-6, 6.25e-6, 8.75e-6, 8.75e-6, 10e-6}));
@@ -605,7 +609,7 @@ TEST_CASE("Test_Sample_And_Compress_Bipolar_Rectangular", "[processor][waveform-
     REQUIRE(magic_enum::enum_name(WaveformLabel::BIPOLAR_RECTANGULAR) == magic_enum::enum_name(guessedLabel));
 }
 
-TEST_CASE("Test_Sample_And_Compress_Flyback_Primary", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Sample_And_Compress_Flyback_Primary", "[processor][waveform-processor]") {
     Waveform waveform;
     waveform.set_data(std::vector<double>({0, 30, 80, 0, 0}));
     waveform.set_time(std::vector<double>({0, 0, 1.4e-6, 1.4e-6, 0.00001}));
@@ -622,7 +626,7 @@ TEST_CASE("Test_Sample_And_Compress_Flyback_Primary", "[processor][waveform-proc
     REQUIRE(magic_enum::enum_name(WaveformLabel::FLYBACK_PRIMARY) == magic_enum::enum_name(guessedLabel));
 }
 
-TEST_CASE("Test_Sample_And_Compress_Flyback_Secondary", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Sample_And_Compress_Flyback_Secondary", "[processor][waveform-processor]") {
     Waveform waveform;
     waveform.set_data(std::vector<double>({0, 0, 80, 30, 0}));
     waveform.set_time(std::vector<double>({0, 1.4e-6, 1.4e-6, 0.00001, 0.00001}));
@@ -708,7 +712,7 @@ Waveform build_imported_rectangle(size_t numberPoints, double dutyCycle, double 
 }
 }  // namespace
 
-TEST_CASE("Test_Ideal_Rectangle_Still_Recognised_As_Rectangular", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Ideal_Rectangle_Still_Recognised_As_Rectangular", "[processor][waveform-processor]") {
     // The clean case must keep using the analytical vertex path, duty and all.
     auto waveform = build_imported_rectangle(512, 0.207, 15.086, -3.92, 1.0 / 300000, 0.0);
 
@@ -717,7 +721,7 @@ TEST_CASE("Test_Ideal_Rectangle_Still_Recognised_As_Rectangular", "[processor][w
     REQUIRE_THAT(processed.get_duty_cycle().value(), Catch::Matchers::WithinAbs(0.207, 0.01));
 }
 
-TEST_CASE("Test_Imported_Rectangle_Is_Custom_Not_Sinusoidal", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Imported_Rectangle_Is_Custom_Not_Sinusoidal", "[processor][waveform-processor]") {
     // 0.25 V of plateau ripple on a 19 V swing (~1.3%), matching the reported file.
     auto waveform = build_imported_rectangle(512, 0.207, 15.086, -3.92, 1.0 / 300000, 0.25);
 
@@ -730,7 +734,7 @@ TEST_CASE("Test_Imported_Rectangle_Is_Custom_Not_Sinusoidal", "[processor][wavef
     REQUIRE_THAT(processed.get_duty_cycle().value(), Catch::Matchers::WithinAbs(0.207, 0.01));
 }
 
-TEST_CASE("Test_Imported_Sine_Still_Classifies_Sinusoidal", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Imported_Sine_Still_Classifies_Sinusoidal", "[processor][waveform-processor]") {
     // The other side of the fix: tightening the error metric must not cost us
     // the genuine sine, or every analytical path would start reporting CUSTOM.
     std::vector<double> data;
@@ -749,7 +753,7 @@ TEST_CASE("Test_Imported_Sine_Still_Classifies_Sinusoidal", "[processor][wavefor
     REQUIRE(magic_enum::enum_name(guessedLabel) == magic_enum::enum_name(WaveformLabel::SINUSOIDAL));
 }
 
-TEST_CASE("Test_Phase_Shifted_Non_Sine_Stays_Custom", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Phase_Shifted_Non_Sine_Stays_Custom", "[processor][waveform-processor]") {
     // Guarding the other direction: making the comparison phase-aware must not
     // let a triangle or a square through as a sine. Both sit around 0.27-0.36
     // mean relative error against their own best-phase sine, far above the 0.05
@@ -783,7 +787,7 @@ TEST_CASE("Test_Phase_Shifted_Non_Sine_Stays_Custom", "[processor][waveform-proc
     }
 }
 
-TEST_CASE("Test_Triangular_Recognised_At_Every_Duty", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Triangular_Recognised_At_Every_Duty", "[processor][waveform-processor]") {
     // A triangle's apex only lands ON a sample when the duty divides the sample
     // count. At any other duty compression cannot pick one vertex, emits both
     // neighbours, and the 3-point test missed a mathematically perfect triangle:
@@ -817,7 +821,7 @@ TEST_CASE("Test_Triangular_Recognised_At_Every_Duty", "[processor][waveform-proc
     }
 }
 
-TEST_CASE("Test_Rectangular_Duty_Unaffected_By_Triangle_Path", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Rectangular_Duty_Unaffected_By_Triangle_Path", "[processor][waveform-processor]") {
     // The control for the test above: rectangles already reported their duty
     // correctly, and the triangle work must not disturb either the label or the
     // measurement. A rectangle's duty IS its mid-level crossing.
@@ -844,7 +848,7 @@ TEST_CASE("Test_Rectangular_Duty_Unaffected_By_Triangle_Path", "[processor][wave
 }
 
 TEST_CASE("Test_Noisy_Triangle_Still_Triangular_And_Noisy_Sine_Still_Sinusoidal",
-          "[processor][waveform-processor][smoke-test]") {
+          "[processor][waveform-processor]") {
     // Measured data never survives the vertex tests: noise above about 1e-6
     // relative leaves a real triangle compressing to 27-32 points, never 3, so
     // TRIANGULAR was unreachable for anything measured. A quarter of the
@@ -886,7 +890,7 @@ TEST_CASE("Test_Noisy_Triangle_Still_Triangular_And_Noisy_Sine_Still_Sinusoidal"
     }
 }
 
-TEST_CASE("Test_Sampled_Sine_Classifies_Sinusoidal_At_Any_Phase", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Sampled_Sine_Classifies_Sinusoidal_At_Any_Phase", "[processor][waveform-processor]") {
     // The reference sine was built at phase zero, so a perfect sine that did not
     // start at a rising zero crossing was compared against a rotated reference and
     // came back CUSTOM — a cosine was never recognised as a sine at all. Every
@@ -919,7 +923,7 @@ TEST_CASE("Test_Sampled_Sine_Classifies_Sinusoidal_At_Any_Phase", "[processor][w
     }
 }
 
-TEST_CASE("Test_Phase_Shifted_Non_Sine_Never_Sinusoidal", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Phase_Shifted_Non_Sine_Never_Sinusoidal", "[processor][waveform-processor]") {
     // Guarding the other direction: a phase-aware comparison must not start
     // admitting triangles and squares. Which named label they land on is the
     // vertex tests' business; the invariant here is that neither is ever called a
@@ -954,7 +958,7 @@ TEST_CASE("Test_Phase_Shifted_Non_Sine_Never_Sinusoidal", "[processor][waveform-
 // was O(N*M): 400k points spent over two minutes in the web engine, whose watchdog then killed the
 // import. With the search resuming where the previous sample stopped this is milliseconds; the bound
 // is generous so machine load cannot flake it, and still two orders of magnitude under the old cost.
-TEST_CASE("Test_Sampled_Waveform_Dense_Import_Is_Linear", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Sampled_Waveform_Dense_Import_Is_Linear", "[processor][waveform-processor]") {
     const size_t numberPoints = 400000;
     const double period = 1.0 / 45000;
     std::vector<double> time(numberPoints);
@@ -985,7 +989,7 @@ TEST_CASE("Test_Sampled_Waveform_Dense_Import_Is_Linear", "[processor][waveform-
 // Resuming the search must not change which segment an instant lands in: still the FIRST one that
 // holds it, including on zero-length segments (repeated timestamps, as in FLYBACK_PRIMARY) where the
 // value on the left of the step is the one taken. Compared against the full search it replaced.
-TEST_CASE("Test_Sampled_Waveform_Matches_Full_Search", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Sampled_Waveform_Matches_Full_Search", "[processor][waveform-processor]") {
     std::vector<double> time = {0, 0, 1e-6, 2.5e-6, 2.5e-6, 2.5e-6, 4e-6, 7e-6, 7e-6, 1e-5};
     std::vector<double> data = {-3, 5, 6, 7.5, -2.5, 1, 0.5, -1, 4, -3};
     Waveform waveform;
@@ -1017,7 +1021,7 @@ TEST_CASE("Test_Sampled_Waveform_Matches_Full_Search", "[processor][waveform-pro
 // ABT #1325: a caller can cap how many samples a dense waveform keeps. Capped, the samples are
 // still exact on a piecewise-linear waveform; the cap never goes below what was requested, and a
 // cap that the FFT could not take is refused.
-TEST_CASE("Test_Sampled_Waveform_Capped_At_Maximum_Number_Points", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Sampled_Waveform_Capped_At_Maximum_Number_Points", "[processor][waveform-processor]") {
     const size_t numberPoints = 400000;
     const double period = 1.0 / 45000;
     std::vector<double> time(numberPoints);
@@ -1095,7 +1099,7 @@ std::vector<double> exact_amplitudes(const std::vector<double>& time, const std:
 double sinc_pi(double x) { return x == 0 ? 1.0 : std::sin(std::numbers::pi * x) / (std::numbers::pi * x); }
 }  // namespace
 
-TEST_CASE("Test_Exact_Harmonics_Analytic_Series", "[processor][waveform-processor][harmonics][smoke-test]") {
+TEST_CASE("Test_Exact_Harmonics_Analytic_Series", "[processor][waveform-processor][harmonics]") {
     const double period = 1e-5;
     const double amplitude = 3.0;
     const size_t numberHarmonics = 64;
@@ -1132,7 +1136,7 @@ TEST_CASE("Test_Exact_Harmonics_Analytic_Series", "[processor][waveform-processo
     }
 }
 
-TEST_CASE("Test_Exact_Harmonics_Flyback_DCM_Against_Fine_DFT", "[processor][waveform-processor][harmonics][smoke-test]") {
+TEST_CASE("Test_Exact_Harmonics_Flyback_DCM_Against_Fine_DFT", "[processor][waveform-processor][harmonics]") {
     // A DCM flyback-like current: a ramp that steps down, a step up into a falling ramp, an
     // idle stretch, and a step back at the period boundary.
     const double period = 1e-5;
@@ -1182,7 +1186,7 @@ TEST_CASE("Test_Exact_Harmonics_Flyback_DCM_Against_Fine_DFT", "[processor][wave
     CHECK(aliased.get_amplitudes()[63] > 1.2 * reference.get_amplitudes()[63]);
 }
 
-TEST_CASE("Test_Exact_Harmonics_Knot_Invariance_And_Errors", "[processor][waveform-processor][harmonics][smoke-test]") {
+TEST_CASE("Test_Exact_Harmonics_Knot_Invariance_And_Errors", "[processor][waveform-processor][harmonics]") {
     const double period = 1e-5;
     const std::vector<double> time = {0, 0, 0.3 * period, 0.3 * period, period};
     const std::vector<double> data = {0, 1.5, 4.0, 0, 0};
@@ -1251,7 +1255,7 @@ TEST_CASE("Test_Exact_Harmonics_Knot_Invariance_And_Errors", "[processor][wavefo
     }
 }
 
-TEST_CASE("Test_Rectangle_Label_Volt_Second_Balance_Is_Relative_To_Amplitude", "[processor][waveform-processor][smoke-test]") {
+TEST_CASE("Test_Rectangle_Label_Volt_Second_Balance_Is_Relative_To_Amplitude", "[processor][waveform-processor]") {
     // ABT #1641: the RECTANGULAR vs UNIPOLAR_RECTANGULAR decision compared a volt-second sum
     // (V*s) against an absolute tolerance equal to the period (s). Sampled at 128 points, a
     // balanced rectangle loses one sample of its high plateau (the sampler takes the pre-edge
@@ -1464,4 +1468,250 @@ TEST_CASE("Test_Flyback_Waveform_On_A_Floor_Has_The_Peak_To_Peak_Of_Its_Ramp", "
         REQUIRE(processed.get_peak_to_peak());
         CHECK_THAT(processed.get_peak_to_peak().value(), Catch::Matchers::WithinAbs(0.07, 1e-12));
     }
+}
+
+namespace {
+// ABT #2575's probe: a 60 Hz sine of linePeak with a +/-2 A, 18 kHz triangle riding on it, given by
+// knots every half switching period (the triangle's corners) divided `subdivision` times. Every knot
+// count describes the SAME piecewise-linear triangle; only the line sine's chords change.
+Waveform line_choke_current(size_t subdivision, double linePeak) {
+    const double line = 60, switching = 18e3, ripple = 2;
+    const size_t intervals = size_t(2 * switching / line) * subdivision;
+    std::vector<double> time, data;
+    for (size_t k = 0; k <= intervals; ++k) {
+        const double t = double(k) / (2 * switching * double(subdivision));
+        // The triangle's corners sit on whole half periods; read its phase from the knot index, exactly.
+        const double phase = double(k % (2 * subdivision)) / double(subdivision);  // 0..2
+        const double triangle = phase < 1 ? -ripple + 2 * ripple * phase : ripple - 2 * ripple * (phase - 1);
+        time.push_back(t);
+        data.push_back(linePeak * std::sin(2 * std::numbers::pi * line * t) + triangle);
+    }
+    Waveform waveform;
+    waveform.set_time(time);
+    waveform.set_data(data);
+    return waveform;
+}
+constexpr double lineChokePeak = 125 * std::numbers::sqrt2;
+// Amplitude of the n-th (odd) harmonic of a triangle of peak 2 A: 8 x 2 / (pi^2 n^2).
+double triangle_harmonic(size_t n) { return 16 / (std::numbers::pi * std::numbers::pi * double(n * n)); }
+}  // namespace
+
+
+TEST_CASE("Test_Harmonics_Of_Dense_Knots_Do_Not_Depend_On_The_Knot_Count", "[processor][waveform-processor][harmonics][bug]") {
+    // ABT #2575: 601, 1201 and 2401 knots of one waveform gave its 18 kHz harmonic as 1.212, 1.510 and
+    // 1.593 A against the exact 16 / pi^2 = 1.621 A: knots denser than the 128-point grid were resampled
+    // at 1024, 2048 and 4096 points, and the samples' interpolant kept none of the corners between two
+    // samples. Tolerance: 1e-9 relative (the method's remainder is ~1e-15).
+    for (size_t subdivision : {1, 2, 4, 8}) {
+        CAPTURE(subdivision);
+        auto waveform = line_choke_current(subdivision, lineChokePeak);
+        auto harmonics = WaveformProcessor::calculate_harmonics_data(waveform, 60, false);
+        const auto& amplitudes = harmonics.get_amplitudes();
+        const size_t intervals = 600 * subdivision;
+        // The list keeps the length it had: harmonics 0..M/2, M the knot count's power of 2.
+        size_t numberSamples = 1;
+        while (numberSamples < intervals + 1) numberSamples *= 2;
+        REQUIRE(amplitudes.size() == numberSamples / 2 + 1);
+        CHECK_THAT(harmonics.get_frequencies()[300], Catch::Matchers::WithinRel(18e3, 1e-12));
+        CHECK_THAT(amplitudes[300], Catch::Matchers::WithinRel(triangle_harmonic(1), 1e-9));
+        if (amplitudes.size() > 900) {
+            CHECK_THAT(amplitudes[900], Catch::Matchers::WithinRel(triangle_harmonic(3), 1e-9));
+        }
+        // The line sine through `intervals` uniform knots is the interpolant of its samples:
+        // amplitude linePeak x sinc^2(pi / intervals), exactly.
+        const double x = std::numbers::pi / double(intervals);
+        CHECK_THAT(amplitudes[1], Catch::Matchers::WithinRel(lineChokePeak * std::pow(std::sin(x) / x, 2), 1e-9));
+    }
+}
+
+TEST_CASE("Test_Harmonics_Of_Dense_Knots_Have_No_Aliases", "[processor][waveform-processor][harmonics][bug]") {
+    // ABT #2575: without the line sine, the triangle's 900th harmonic (beyond the 1024-point grid's
+    // 512) folded onto the 124th, 1024 - 900, as a 7.44 kHz line. A triangle of 300 periods has
+    // harmonics at multiples of 300 only.
+    auto waveform = line_choke_current(1, 0);
+    auto harmonics = WaveformProcessor::calculate_harmonics_data(waveform, 60, false);
+    const auto& amplitudes = harmonics.get_amplitudes();
+    REQUIRE(amplitudes.size() == 513);
+    CHECK_THAT(amplitudes[300], Catch::Matchers::WithinRel(triangle_harmonic(1), 1e-9));
+    for (size_t k = 1; k < amplitudes.size(); ++k) {
+        if (k == 300) continue;
+        CAPTURE(k);
+        CHECK(amplitudes[k] < 1e-9);
+    }
+}
+
+TEST_CASE("Test_Harmonics_Of_Dense_Uneven_Knots_Match_The_Closed_Form", "[processor][waveform-processor][harmonics]") {
+    // The O(M log M) series of dense knots against the O(knots x harmonics) closed form, on an uneven
+    // axis with a step and repeated knots: 300 knots, harmonics 0..256.
+    std::mt19937 generator(2575);
+    std::uniform_real_distribution<double> unit(0, 1);
+    const double period = 1e-5;
+    std::vector<double> time{0};
+    for (size_t i = 0; i < 298; ++i) time.push_back(unit(generator) * period);
+    time.push_back(period);
+    std::sort(time.begin(), time.end());
+    time[150] = time[149];  // a step
+    time[200] = time[199];  // and a repeated knot below
+    std::vector<double> data;
+    for (size_t i = 0; i < time.size(); ++i) data.push_back(std::sin(2 * std::numbers::pi * time[i] / period) + 0.3 * (unit(generator) - 0.5));
+    data[200] = data[199];
+    data.back() = data.front() + 0.1;  // the period closes with a step too
+    Waveform waveform;
+    waveform.set_time(time);
+    waveform.set_data(data);
+    const auto series = WaveformProcessor::calculate_fourier_series(waveform, 1 / period);
+    const auto reference = WaveformProcessor::calculate_exact_fourier_coefficients(time, data, 256);
+    REQUIRE(series.coefficients.size() == reference.size());
+    CHECK(series.period == period);
+    CHECK(series.timeOrigin == 0);
+    for (size_t k = 0; k < reference.size(); ++k) {
+        CAPTURE(k);
+        CHECK(std::abs(series.coefficients[k] - reference[k]) < 1e-12);
+    }
+}
+
+TEST_CASE("Test_Harmonics_Rms_At_Or_Above_A_Frequency", "[processor][waveform-processor][harmonics][inputs]") {
+    // A line choke's switching ripple: the RMS of its current's harmonics from 10 x 60 Hz up.
+    auto waveform = line_choke_current(4, lineChokePeak);  // 2401 knots: harmonics 0..2048
+    auto harmonics = WaveformProcessor::calculate_harmonics_data(waveform, 60, false);
+    REQUIRE(harmonics.get_amplitudes().size() == 2049);
+
+    SECTION("Every listed harmonic") {
+        // The triangle's harmonics 300, 900 and 1500 are listed; the line sine's chords add only at
+        // 2400 +/- 1, beyond the list, and dust elsewhere.
+        double expected = 0;
+        for (size_t n : {1, 3, 5}) expected += triangle_harmonic(n) * triangle_harmonic(n) / 2;
+        expected = std::sqrt(expected);
+        CHECK_THAT(WaveformProcessor::calculate_harmonics_rms(harmonics, 600), Catch::Matchers::WithinRel(expected, 1e-9));
+        CHECK_THAT(OpenMagnetics::Inputs::calculate_harmonics_rms(harmonics, 600), Catch::Matchers::WithinRel(expected, 1e-9));
+        // Within 0.1 % of the whole triangle's RMS, 2 / sqrt(3).
+        CHECK_THAT(WaveformProcessor::calculate_harmonics_rms(harmonics, 600), Catch::Matchers::WithinRel(2 / std::sqrt(3.0), 1e-3));
+    }
+    SECTION("Main harmonics only") {
+        // amplitude x sqrt(f): 1369 at 60 Hz, 217 at 18 kHz, 42 at 54 kHz; 5 % of 1369 keeps 18 kHz alone.
+        CHECK_THAT(WaveformProcessor::calculate_harmonics_rms(harmonics, 600, 0.05), Catch::Matchers::WithinRel(triangle_harmonic(1) / std::sqrt(2.0), 1e-9));
+    }
+    SECTION("No harmonic to count throws a typed error") {
+        auto code_of = [&](double minimumFrequency, std::optional<double> threshold) -> std::optional<ErrorCode> {
+            try {
+                WaveformProcessor::calculate_harmonics_rms(harmonics, minimumFrequency, threshold);
+            }
+            catch (const OpenMagneticsException& exception) {
+                return exception.code();
+            }
+            return std::nullopt;
+        };
+        CHECK(code_of(2049 * 60.0, std::nullopt) == ErrorCode::HARMONICS_NONE_AT_OR_ABOVE_FREQUENCY);
+        CHECK(code_of(800 * 60.0, 0.05) == ErrorCode::HARMONICS_NONE_AT_OR_ABOVE_FREQUENCY);
+        CHECK(code_of(0, std::nullopt) == ErrorCode::INVALID_INPUT);
+        CHECK(code_of(600, -1.0) == ErrorCode::INVALID_INPUT);
+        Harmonics empty;
+        CHECK_THROWS_AS(WaveformProcessor::calculate_harmonics_rms(empty, 600), CalculationException);
+    }
+}
+
+// ABT #2718 (Alf, 2026-12-02): a processed offset is the waveform's time-weighted mean, the value
+// create_waveform centres these shapes' mean on, so rebuilding a waveform from its processed data
+// keeps its DC. It was the midpoint for custom waveforms and 0 for rectangles: a custom 0.63-duty
+// inductor voltage rebuilt as a rectangle (what the web does when a point is opened) came back
+// -10.12 .. +3.27 V with a 1.7 V DC term, instead of -8.39 .. +5.0 V.
+TEST_CASE("Test_Processed_Offset_Is_The_Mean_Round_Trip", "[processor][waveform-processor][offset-mean]") {
+    const double frequency = 100000;
+    struct Case {
+        WaveformLabel label;
+        double peakToPeak;
+        double dutyCycle;
+        double offset;
+        double deadTime;
+    };
+    const std::vector<Case> cases = {
+        {WaveformLabel::RECTANGULAR, 10, 0.3, 2, 0},
+        {WaveformLabel::RECTANGULAR, 13.39, 0.63, 0, 0},
+        {WaveformLabel::RECTANGULAR, 13.39, 0.63, -1.5, 0},
+        {WaveformLabel::TRIANGULAR, 4, 0.3, 1.5, 0},
+        {WaveformLabel::RECTANGULAR_WITH_DEADTIME, 10, 0.4, 0, 1e-6},
+        {WaveformLabel::UNIPOLAR_RECTANGULAR, 6, 0.3, 1, 0},
+        {WaveformLabel::UNIPOLAR_TRIANGULAR, 6, 0.4, 1, 0},
+    };
+    for (const auto& c : cases) {
+        INFO(std::string(magic_enum::enum_name(c.label)) << " pk-pk " << c.peakToPeak << " duty " << c.dutyCycle << " offset " << c.offset);
+        auto original = WaveformProcessor::create_waveform(c.label, c.peakToPeak, frequency, c.dutyCycle, c.offset, c.deadTime, 0, 0);
+        double originalMean = WaveformProcessor::calculate_waveform_average(original);
+        auto processed = WaveformProcessor::calculate_processed_data(original, frequency);
+        if (c.label == WaveformLabel::RECTANGULAR || c.label == WaveformLabel::TRIANGULAR) {
+            REQUIRE_THAT(processed.get_offset(), Catch::Matchers::WithinAbs(originalMean, 1e-9 * c.peakToPeak));
+        }
+        processed.set_dead_time(c.deadTime);
+        auto rebuilt = WaveformProcessor::create_waveform(processed, frequency);
+        REQUIRE_THAT(WaveformProcessor::calculate_waveform_average(rebuilt), Catch::Matchers::WithinAbs(originalMean, 1e-3 * c.peakToPeak));
+        auto [rebuiltMinimum, rebuiltMaximum] = std::minmax_element(rebuilt.get_data().begin(), rebuilt.get_data().end());
+        auto [originalMinimum, originalMaximum] = std::minmax_element(original.get_data().begin(), original.get_data().end());
+        REQUIRE_THAT(*rebuiltMaximum, Catch::Matchers::WithinAbs(*originalMaximum, 1e-2 * c.peakToPeak));
+        REQUIRE_THAT(*rebuiltMinimum, Catch::Matchers::WithinAbs(*originalMinimum, 1e-2 * c.peakToPeak));
+    }
+}
+
+// The ABT #2718 repro: a measured, unlabelled 0.63-duty voltage with no DC (an inductor's), its
+// processed data relabelled rectangular and rebuilt, as the web's Operating Points step does.
+TEST_CASE("Test_Processed_Offset_Is_The_Mean_Measured_Voltage_Rebuilt_As_Rectangle", "[processor][waveform-processor][offset-mean]") {
+    const double frequency = 100000;
+    const double period = 1 / frequency;
+    const double dutyCycle = 0.63;
+    const double high = 13.39 * (1 - dutyCycle);
+    const double low = -13.39 * dutyCycle;
+    const size_t numberPoints = 128;
+    std::vector<double> data, time;
+    for (size_t i = 0; i < numberPoints; ++i) {
+        double t = i * period / numberPoints;
+        time.push_back(t);
+        // A sag on the high level and a lift on the low one, as a measured voltage has, so it is no clean rectangle.
+        double phase = t / period;
+        data.push_back(phase < dutyCycle ? high - 0.1 * phase / dutyCycle : low + 0.1 * (phase - dutyCycle) / (1 - dutyCycle));
+    }
+    Waveform measured;
+    measured.set_data(data);
+    measured.set_time(time);
+    double measuredMean = std::accumulate(data.begin(), data.end(), 0.0) / data.size();
+
+    auto processed = WaveformProcessor::calculate_processed_data(measured, frequency);
+    REQUIRE_THAT(processed.get_offset(), Catch::Matchers::WithinAbs(measuredMean, 0.02));
+
+    processed.set_label(WaveformLabel::RECTANGULAR);
+    processed.set_duty_cycle(dutyCycle);
+    auto rebuilt = WaveformProcessor::create_waveform(processed, frequency);
+    auto [minimum, maximum] = std::minmax_element(rebuilt.get_data().begin(), rebuilt.get_data().end());
+    REQUIRE_THAT(WaveformProcessor::calculate_waveform_average(rebuilt), Catch::Matchers::WithinAbs(measuredMean, 0.02));
+    REQUIRE_THAT(*maximum, Catch::Matchers::WithinAbs(high, 0.15));
+    REQUIRE_THAT(*minimum, Catch::Matchers::WithinAbs(low, 0.15));
+}
+
+// The AC-peak readers subtract the level a waveform swings about, not its mean: for an asymmetric
+// custom flux density the two differ, and the AC amplitude is half the swing (ABT #2718).
+TEST_CASE("Test_Swing_Centre_Is_The_Midpoint_Of_A_Custom_Waveform", "[processor][waveform-processor][offset-mean]") {
+    ProcessedWaveform processed;
+    processed.set_label(WaveformLabel::CUSTOM);
+    processed.set_offset(0.05);
+    processed.set_positive_peak(0.3);
+    processed.set_negative_peak(-0.1);
+    REQUIRE_THAT(WaveformProcessor::calculate_swing_centre(processed), Catch::Matchers::WithinAbs(0.1, 1e-12));
+
+    ProcessedWaveform unipolar;
+    unipolar.set_label(WaveformLabel::UNIPOLAR_TRIANGULAR);
+    unipolar.set_offset(0.02);
+    unipolar.set_positive_peak(0.3);
+    unipolar.set_negative_peak(0.02);
+    REQUIRE_THAT(WaveformProcessor::calculate_swing_centre(unipolar), Catch::Matchers::WithinAbs(0.02, 1e-12));
+
+    ProcessedWaveform givenRectangle;
+    givenRectangle.set_label(WaveformLabel::RECTANGULAR);
+    givenRectangle.set_offset(0);
+    givenRectangle.set_peak_to_peak(10);
+    givenRectangle.set_duty_cycle(0.3);
+    // max 7, min -3: the midpoint is 2.
+    REQUIRE_THAT(WaveformProcessor::calculate_swing_centre(givenRectangle), Catch::Matchers::WithinAbs(2, 1e-12));
+
+    ProcessedWaveform customWithoutPeaks;
+    customWithoutPeaks.set_label(WaveformLabel::CUSTOM);
+    customWithoutPeaks.set_offset(0);
+    REQUIRE_THROWS(WaveformProcessor::calculate_swing_centre(customWithoutPeaks));
 }

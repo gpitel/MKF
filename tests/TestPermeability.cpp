@@ -31,7 +31,7 @@ using namespace OpenMagnetics;
 namespace { 
     auto outputFilePath = std::filesystem::path {std::source_location::current().file_name()}.parent_path().append("..").append("output");
 
-    TEST_CASE("Test_Initial_Permeability_3C97", "[physical-model][initial-permeability][smoke-test]") {
+    TEST_CASE("Test_Initial_Permeability_3C97", "[physical-model][initial-permeability]") {
         InitialPermeability initialPermeability;
         std::string materialName = "3C97";
         auto materialData = materialName;
@@ -81,7 +81,7 @@ namespace {
         CHECK_THROWS_AS(initialPermeability.get_initial_permeability(material, 200.0, std::nullopt, std::nullopt), MaterialTemperatureOutOfRangeException);
     }
 
-    TEST_CASE("Test_Initial_Permeability_Table_Starting_Above_Ambient_Evaluates_Inside_It", "[physical-model][initial-permeability][initial-permeability-temperature-range]") {
+    TEST_CASE("Test_Initial_Permeability_Table_Starting_Above_Ambient_Evaluates_Inside_It", "[physical-model][initial-permeability][initial-permeability-temperature-range]" "[smoke-test]") {
         // ABT #1739: DN100H's mu_i(T) table runs 26.46..139.82 C (Curie 130 C). A request at a
         // temperature inside the table is the table's own value; the ambient (25 C) reference that
         // only normalises frequency / DC-bias factors must not be evaluated for it, or the material
@@ -166,7 +166,7 @@ namespace {
         CHECK_THROWS_AS(InitialPermeability::get_initial_permeability_temperature_dependent(material, 180), MaterialException);
     }
 
-    TEST_CASE("Test_Initial_Permeability_Single_Point_Curve", "[physical-model][initial-permeability][smoke-test]") {
+    TEST_CASE("Test_Initial_Permeability_Single_Point_Curve", "[physical-model][initial-permeability]") {
         // ABT #339: a curve with no dependency axis (a single point, or points
         // all at one temperature with no frequency / DC-bias sweep) must read
         // back the measured value, not the in-band seed of 1.
@@ -206,7 +206,7 @@ namespace {
         REQUIRE(initialPermeability.get_initial_permeability(coreMaterial) == 1);
     }
 
-    TEST_CASE("Test_Initial_Permeability_51", "[physical-model][initial-permeability][smoke-test]") {
+    TEST_CASE("Test_Initial_Permeability_51", "[physical-model][initial-permeability]") {
         InitialPermeability initialPermeability;
         std::string materialName = "51";
         auto materialData = materialName;
@@ -226,7 +226,7 @@ namespace {
         }
     }
 
-    TEST_CASE("Test_Initial_Permeability_Mix_3", "[physical-model][initial-permeability][smoke-test]") {
+    TEST_CASE("Test_Initial_Permeability_Mix_3", "[physical-model][initial-permeability]") {
         InitialPermeability initialPermeability;
         std::string materialName = "Mix 3";
         auto materialData = materialName;
@@ -267,7 +267,7 @@ namespace {
         }
     }
 
-    TEST_CASE("Test_Initial_Permeability_XFlux_60", "[physical-model][initial-permeability][smoke-test]") {
+    TEST_CASE("Test_Initial_Permeability_XFlux_60", "[physical-model][initial-permeability]") {
         InitialPermeability initialPermeability;
         std::string materialName = "XFlux 60";
         auto materialData = materialName;
@@ -313,7 +313,7 @@ namespace {
         }
     }
 
-    TEST_CASE("Test_Initial_Permeability_N88", "[physical-model][initial-permeability][smoke-test]") {
+    TEST_CASE("Test_Initial_Permeability_N88", "[physical-model][initial-permeability]") {
         InitialPermeability initialPermeability;
         std::string materialName = "N88";
         auto materialData = find_core_material_by_name(materialName);
@@ -347,7 +347,7 @@ namespace {
         REQUIRE_THAT(initialPermeabilityValueWithTemperature, Catch::Matchers::WithinAbs(expected, manufacturerTolerance * expected));
     }
 
-    TEST_CASE("Test_Initial_Permeability_N30", "[physical-model][initial-permeability][smoke-test]") {
+    TEST_CASE("Test_Initial_Permeability_N30", "[physical-model][initial-permeability]") {
         InitialPermeability initialPermeability;
         std::string materialName = "N30";
         auto materialData = find_core_material_by_name(materialName);
@@ -381,7 +381,7 @@ namespace {
         REQUIRE_THAT(initialPermeabilityValueWithTemperature, Catch::Matchers::WithinAbs(expected, manufacturerTolerance * expected));
     }
 
-    TEST_CASE("Test_Initial_Permeability_X_Indmix_A", "[physical-model][initial-permeability][smoke-test]") {
+    TEST_CASE("Test_Initial_Permeability_X_Indmix_A", "[physical-model][initial-permeability]") {
         InitialPermeability initialPermeability;
         std::string materialName = "X-Indmix A";
         auto materialData = materialName;
@@ -390,7 +390,7 @@ namespace {
         REQUIRE_THAT(expected, Catch::Matchers::WithinAbs(initialPermeabilityValue, 0.01 * expected));
     }
 
-    TEST_CASE("Test_Initial_Permeability_Nanoperm_1000", "[physical-model][initial-permeability][smoke-test]") {
+    TEST_CASE("Test_Initial_Permeability_Nanoperm_1000", "[physical-model][initial-permeability]") {
         InitialPermeability initialPermeability;
         std::string materialName = "Nanoperm 1000";
         auto materialData = find_core_material_by_name(materialName);
@@ -453,7 +453,7 @@ namespace {
         }
     }
 
-    TEST_CASE("Test_Initial_Permeability_Nanoperm_80000", "[physical-model][initial-permeability][smoke-test]") {
+    TEST_CASE("Test_Initial_Permeability_Nanoperm_80000", "[physical-model][initial-permeability]") {
         InitialPermeability initialPermeability;
         std::string materialName = "Nanoperm 80000";
         auto materialData = find_core_material_by_name(materialName);
@@ -516,7 +516,7 @@ namespace {
         }
     }
 
-    TEST_CASE("Test_Frequency_For_Initial_Permeability_Drop_Nanoperm_80000", "[physical-model][initial-permeability][smoke-test]") {
+    TEST_CASE("Test_Frequency_For_Initial_Permeability_Drop_Nanoperm_80000", "[physical-model][initial-permeability]") {
         InitialPermeability initialPermeability;
         std::string materialName = "Nanoperm 80000";
         auto materialData = find_core_material_by_name(materialName);
@@ -533,7 +533,7 @@ namespace {
         }
     }
 
-    TEST_CASE("Test_Frequency_For_Initial_Permeability_Drop_XFlux_60", "[physical-model][initial-permeability][smoke-test]") {
+    TEST_CASE("Test_Frequency_For_Initial_Permeability_Drop_XFlux_60", "[physical-model][initial-permeability]") {
         InitialPermeability initialPermeability;
         std::string materialName = "XFlux 60";
         auto materialData = find_core_material_by_name(materialName);
@@ -550,7 +550,7 @@ namespace {
         }
     }
 
-    TEST_CASE("Test_Complex_Permeability_N22", "[physical-model][complex-permeability][smoke-test]") {
+    TEST_CASE("Test_Complex_Permeability_N22", "[physical-model][complex-permeability]") {
         ComplexPermeability complexPermeability;
         std::string materialName = "N22";
         auto materialData = materialName;
@@ -596,7 +596,7 @@ namespace {
         CHECK_THAT(complexPermeability.get_complex_permeability(derived, 100000).first, Catch::Matchers::WithinRel(derivedOriginal.first, 1e-12));
     }
 
-    TEST_CASE("Test_Complex_Permeability_3C97", "[physical-model][complex-permeability][smoke-test]") {
+    TEST_CASE("Test_Complex_Permeability_3C97", "[physical-model][complex-permeability]") {
         ComplexPermeability complexPermeability;
         std::string materialName = "3C97";
         auto materialData = materialName;
@@ -635,7 +635,7 @@ namespace {
         REQUIRE(complexPermeabilityValueAt100000.first >= complexPermeabilityValueAt10000000.first);
     }
 
-    TEST_CASE("Test_Complex_Permeability_N49", "[physical-model][complex-permeability][smoke-test]") {
+    TEST_CASE("Test_Complex_Permeability_N49", "[physical-model][complex-permeability]") {
         ComplexPermeability complexPermeability;
         std::string materialName = "N49";
         auto materialData = materialName;
@@ -653,7 +653,7 @@ namespace {
     // asserted that grade's rising mu''. MAS 85130cf9 holds Fair-Rite 67's own curve (1 MHz .. 823 MHz):
     // a low-loss NiZn with mu' ~ 38 (mu_i 40), mu'' far below mu' up to tens of MHz, then the resonance:
     // mu'' rises from 10 MHz to its peak near 122 MHz while mu' falls past it. Every point is tabulated.
-    TEST_CASE("Test_Complex_Permeability_67", "[physical-model][complex-permeability][smoke-test]") {
+    TEST_CASE("Test_Complex_Permeability_67", "[physical-model][complex-permeability]") {
         ComplexPermeability complexPermeability;
         std::string materialName = "67";
         auto at = [&](double frequency) { return complexPermeability.get_complex_permeability(materialName, frequency); };
@@ -688,7 +688,7 @@ namespace {
         CHECK(at800MHz.first < 0.1 * at10MHz.first);
     }
 
-    TEST_CASE("Test_Complex_Permeability_Nanoperm_8000", "[physical-model][complex-permeability][smoke-test]") {
+    TEST_CASE("Test_Complex_Permeability_Nanoperm_8000", "[physical-model][complex-permeability]") {
         ComplexPermeability complexPermeability;
         std::string materialName = "Nanoperm 8000";
         auto materialData = materialName;
@@ -1001,7 +1001,7 @@ namespace {
     // above 10 % of the gap maximum has the wrong sign. In production, K10 (mu' tabulated to 284 MHz, mu''
     // to 1 GHz) answers mu' at 400 MHz from KK, marks it, is continuous at its mu' edge, and its estimated
     // ranges name KK from its mu' edge to the end of its mu''.
-    TEST_CASE("Test_Complex_Permeability_Kramers_Kronig_Real_Part_NiZn_TDK_Pattern", "[physical-model][complex-permeability][abt-1870]") {
+    TEST_CASE("Test_Complex_Permeability_Kramers_Kronig_Real_Part_NiZn_TDK_Pattern", "[physical-model][complex-permeability][abt-1870]" "[smoke-test]") {
         auto view = mu_real_cut_at_loss_peak("K10");
         REQUIRE(view.full.get_material_composition() == MaterialComposition::NI_ZN);
         REQUIRE(view.hiddenFrequencies.size() >= 10);
@@ -1400,7 +1400,7 @@ namespace {
     // ABT #838: the loss-temperature loop asks for the magnetisation curve at a new temperature on every pass. The
     // cache was keyed on the exact temperature and never evicted, so it grew for the life of the process. It is
     // bounded now, and a curve rebuilt after its eviction is the same numbers, bit for bit.
-    TEST_CASE("Magnetisation curve cache stays bounded and an evicted curve rebuilds identically", "[physical-model][initial-permeability]") {
+    TEST_CASE("Magnetisation curve cache stays bounded and an evicted curve rebuilds identically", "[physical-model][initial-permeability]" "[smoke-test]") {
         auto coreMaterial = OpenMagnetics::find_core_material_by_name("3C97");
         double frequency = 100000;
         auto first = OpenMagnetics::InitialPermeability::get_magnetisation_curve(coreMaterial, 25.125, frequency);
@@ -1436,6 +1436,81 @@ namespace {
         REQUIRE(std::filesystem::exists(outFile));
     }
 
+
+    // Secant amplitude permeability (what a sine drive of peak B sees): B_pk / (mu0 H_pk) on the normal
+    // magnetisation curve, the tips of symmetric minor loops. 3F36 has no measured loop at 25 C, so the Roshen
+    // loop from its own Bsat/Hsat/Br/Hc answers; at 100 C its measured bhCycle does.
+    static auto secantCode = [](auto&& call) {
+        try { call(); } catch (const OpenMagnetics::OpenMagneticsException& e) { return e.code(); }
+        return OpenMagnetics::ErrorCode::UNKNOWN_ERROR;
+    };
+    TEST_CASE("Test_Secant_Amplitude_Permeability_Roshen", "[physical-model][amplitude-permeability][smoke-test]") {
+        auto material = OpenMagnetics::Core::resolve_material("3F36");
+        const double T = 25;
+        REQUIRE_FALSE(OpenMagnetics::AmplitudePermeability::secant_amplitude_permeability_uses_measured_loop(material, T));
+        const double Hsat = OpenMagnetics::Core::get_magnetic_field_strength_saturation(material, T);
+        const double Bsat = OpenMagnetics::Core::get_magnetic_flux_density_saturation(material, T, false);
+        const double Hc = OpenMagnetics::Core::get_coercive_force(material, T);
+        const double Br = OpenMagnetics::Core::get_remanence(material, T);
+        auto p = OpenMagnetics::BHLoopRoshenModel::get_knee_loop_parameters(Hsat, Bsat, Hc, Br);
+
+        // small amplitude: the normal curve's slope at the origin, the branch slope at u = Hc / H0:
+        // (Bm / H0) (1 + u^n)^(-1 - 1/n) for both branches
+        const double n = p["kneeExponent"], u = Hc / p["fieldScale"];
+        const double slope0 = p["fluxDensityScale"] / p["fieldScale"] * std::pow(1 + std::pow(u, n), -1 - 1 / n) / OpenMagnetics::constants.vacuumPermeability;
+        // the branches pass through the material's own data
+        CHECK_THAT(OpenMagnetics::BHLoopRoshenModel::knee_loop_flux_density(0, true, Hc, p["fluxDensityScale"], p["fieldScale"]), Catch::Matchers::WithinRel(Br, 1e-9));
+        CHECK_THAT(OpenMagnetics::BHLoopRoshenModel::knee_loop_flux_density(Hsat, true, Hc, p["fluxDensityScale"], p["fieldScale"]), Catch::Matchers::WithinRel(Bsat, 1e-9));
+        CHECK_THAT(OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability(material, 1e-5, T), Catch::Matchers::WithinRel(slope0, 1e-3));
+
+        // the tip of the symmetric minor loop at H_pk (the branches shifted until they meet: their mean) lies at B_pk
+        for (double Bpk : {0.05, 0.2, 0.35}) {
+            double mua = OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability(material, Bpk, T);
+            double Hpk = Bpk / (OpenMagnetics::constants.vacuumPermeability * mua);
+            double tip = 0.5 * (OpenMagnetics::BHLoopRoshenModel::knee_loop_flux_density(Hpk, true, Hc, p["fluxDensityScale"], p["fieldScale"]) +
+                                OpenMagnetics::BHLoopRoshenModel::knee_loop_flux_density(Hpk, false, Hc, p["fluxDensityScale"], p["fieldScale"]));
+            INFO("B_pk " << Bpk << " mu_a " << mua << " H_pk " << Hpk);
+            CHECK_THAT(tip, Catch::Matchers::WithinRel(Bpk, 1e-9));
+        }
+        // saturating: mu_a falls as the peak rises (the mean of the major-loop branches has no low-field rise;
+        // with the 1.75 knee it falls from the origin), and near Bsat it is well below its small-signal value
+        std::vector<double> mua;
+        for (double Bpk = 0.02; Bpk < 0.5; Bpk += 0.02) mua.push_back(OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability(material, Bpk, T));
+        INFO("mu_a(0) " << slope0 << ", at 0.02 T " << mua.front() << ", at 0.48 T " << mua.back());
+        for (size_t i = 1; i < mua.size(); i++) CHECK(mua[i] < mua[i - 1]);
+        CHECK(mua.back() < 0.5 * slope0);
+        // its range: from 0 to the normal curve at H_sat, just under Bsat (the rising branch lags the falling one)
+        auto [lowest, highest] = OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability_range(material, T);
+        CHECK(lowest == 0.0);
+        CHECK(highest < Bsat);
+        CHECK(highest > 0.99 * Bsat);
+        CHECK_NOTHROW(OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability(material, highest, T));
+        // never outside the curve
+        CHECK(secantCode([&] { OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability(material, 0.0, T); }) == OpenMagnetics::ErrorCode::CALCULATION_INVALID_INPUT);
+        CHECK(secantCode([&] { OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability(material, 1.01 * Bsat, T); }) == OpenMagnetics::ErrorCode::CALCULATION_INVALID_INPUT);
+        // a material without coercive force (A07 in MAS) has no Roshen curve: refused as missing data
+        auto a07 = OpenMagnetics::Core::resolve_material("A07");
+        CHECK(secantCode([&] { OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability(a07, 0.1, T); }) == OpenMagnetics::ErrorCode::MATERIAL_DATA_MISSING);
+    }
+
+    TEST_CASE("Test_Secant_Amplitude_Permeability_Measured_Loop", "[physical-model][amplitude-permeability]") {
+        auto material = OpenMagnetics::Core::resolve_material("3F36");
+        const double T = 100;
+        REQUIRE(OpenMagnetics::AmplitudePermeability::secant_amplitude_permeability_uses_measured_loop(material, T));
+        // the measured half loop (MAS): rising branch from (34.5 A/m, 0.039 T) to its tip (941 A/m, 0.4265 T),
+        // falling branch back to (-20 A/m, 0.039 T). At H = 109.2 A/m the rising branch reads 0.31479 T and the
+        // falling one lies between (119.5, 0.3638) and (71.6, 0.3058): the normal curve there is their mean.
+        const double falling = 0.3058 + (109.158 - 71.6) / (119.5 - 71.6) * (0.3638 - 0.3058);
+        const double Bn = 0.5 * (0.31479 + falling);
+        double mua = OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability(material, Bn, T);
+        CHECK_THAT(Bn / (OpenMagnetics::constants.vacuumPermeability * mua), Catch::Matchers::WithinRel(109.158, 2e-3));
+        // the Roshen loop at the same temperature, for comparison only (the measured loop is what answers)
+        auto roshenOnly = material; roshenOnly.set_bh_cycle(std::nullopt);
+        INFO("100 C, B_n " << Bn << ": measured mu_a " << mua << ", Roshen " << OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability(roshenOnly, Bn, T));
+        // outside the measured branches: refused, never extrapolated
+        CHECK(secantCode([&] { OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability(material, 0.05, T); }) == OpenMagnetics::ErrorCode::CALCULATION_INVALID_INPUT);
+        CHECK(secantCode([&] { OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability(material, 0.43, T); }) == OpenMagnetics::ErrorCode::CALCULATION_INVALID_INPUT);
+    }
 
     TEST_CASE("Test_Initial_Permeability_Below_Vacuum_Is_Refused", "[physical-model][initial-permeability][abt-1740]") {
         // Past the knee the amplitude permeability of a ferrite (the slope of its Roshen loop) tends to 0, not
@@ -1583,7 +1658,7 @@ namespace {
 
     // A saturation point with no field strength is the material's data missing, and a caller that passes over
     // materials it cannot use (Henry's ranking) can tell it from a bad request.
-    TEST_CASE("A material whose saturation data gives no field strength refuses its magnetisation curve as missing data", "[physical-model][permeability]") {
+    TEST_CASE("A material whose saturation data gives no field strength refuses its magnetisation curve as missing data", "[physical-model][permeability]" "[smoke-test]") {
         auto material = OpenMagnetics::Core::resolve_material("DMR71");
         auto saturation = material.get_saturation();
         saturation.resize(1);
@@ -1646,6 +1721,152 @@ namespace {
                 REQUIRE_NOTHROW(fieldStrength = OpenMagnetics::InitialPermeability::get_magnetic_field_dc_bias_for_flux_density(dmr71, share * saturationFluxDensity, temperature, 100e3, false));
                 CHECK(fieldStrength > 0);
             }
+        }
+    }
+
+    // ABT #2885 (Alf, 2026-12-03): past its last tabulated point the saturation flux density falls to zero at the
+    // Curie temperature with the mean-field square-root law, as remanence, coercive force and saturation field
+    // strength reach zero there (linearly). Running the table's end slope left N87 at 205 C with Bsat 0.24 T against
+    // Br 0.003 T: the knee loop behind the secant amplitude permeability could not be built there.
+    TEST_CASE("Saturation flux density falls to zero at Curie past its data (square-root law), and the secant loop builds up to there", "[physical-model][amplitude-permeability][abt-2885]") {
+        auto n87 = OpenMagnetics::Core::resolve_material("N87");
+        double curieTemperature = OpenMagnetics::Core::get_curie_temperature(n87);
+        double lastTemperature = std::numeric_limits<double>::lowest();
+        double lastFluxDensity = 0;
+        for (const auto& datum : n87.get_saturation()) {
+            if (datum.get_temperature() > lastTemperature) {
+                lastTemperature = datum.get_temperature();
+                lastFluxDensity = datum.get_magnetic_flux_density();
+            }
+        }
+        REQUIRE(lastTemperature < curieTemperature);
+        // Inside the data nothing moved.
+        CHECK(OpenMagnetics::Core::get_magnetic_flux_density_saturation(n87, lastTemperature, false) == lastFluxDensity);
+        for (double temperature : {150.0, 205.0, curieTemperature - 0.5}) {
+            INFO("N87 at " << temperature << " C");
+            double expected = lastFluxDensity * std::sqrt((curieTemperature - temperature) / (curieTemperature - lastTemperature));
+            double saturation = OpenMagnetics::Core::get_magnetic_flux_density_saturation(n87, temperature, false);
+            CHECK_THAT(saturation, Catch::Matchers::WithinRel(expected, 1e-12));
+            // Bsat, Br, Hc and Hsat all reach zero at Curie: the secant amplitude permeability (knee loop) is
+            // built, positive and finite, up to where the curve ends.
+            auto [lowest, highest] = OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability_range(n87, temperature);
+            CHECK(highest > 0);
+            CHECK(highest <= saturation);
+            double permeability = 0;
+            REQUIRE_NOTHROW(permeability = OpenMagnetics::AmplitudePermeability::get_secant_amplitude_permeability(n87, 0.5 * highest, temperature));
+            CHECK(std::isfinite(permeability));
+            CHECK(permeability > 1);
+        }
+        // At and above Curie the material is not ferromagnetic: no saturation flux density, refused with its own code.
+        for (double temperature : {curieTemperature, curieTemperature + 20}) {
+            INFO("N87 at " << temperature << " C");
+            try {
+                OpenMagnetics::Core::get_magnetic_flux_density_saturation(n87, temperature, false);
+                FAIL("no exception");
+            }
+            catch (const OpenMagnetics::MaterialException& e) {
+                CHECK(e.code() == OpenMagnetics::ErrorCode::MATERIAL_INVALID_PROPERTY);
+            }
+        }
+    }
+
+    // ABT #2814: the rate-independent hysteresis operator (HysteresisOperator.h, Lorentzian Preisach), identified from
+    // a material's Bsat, Hsat, Br, Hc and mu_i. Its major loop passes through them, it starts on mu_i (Rayleigh: no
+    // irreversible slope at the origin, so a small signal is the linear permeability), its minor loops close and a
+    // larger excursion wipes out a smaller one, the remanent states hold +-Br, and its loop follows the measured one.
+    TEST_CASE("Hysteresis operator from a material's loop data: major loop, small signal, minor loops, remanence", "[physical-model][amplitude-permeability][hysteresis][abt-2814]" "[smoke-test]") {
+        auto material = OpenMagnetics::Core::resolve_material("N87");
+        const double temperature = 25;
+        auto data = OpenMagnetics::AmplitudePermeability::get_hysteresis_loop_data(material, temperature);
+        auto op = OpenMagnetics::AmplitudePermeability::get_hysteresis_operator(material, temperature);
+        const double mu0 = OpenMagnetics::Hysteresis::kVacuumPermeability;
+
+        // the major loop at Hsat passes through the data
+        auto loop = OpenMagnetics::Hysteresis::measure_major_loop(op, data.saturationFieldStrength);
+        CHECK_THAT(loop.tipFluxDensity, Catch::Matchers::WithinRel(data.saturationFluxDensity, 1e-3));
+        CHECK_THAT(loop.remanence, Catch::Matchers::WithinRel(data.remanence, 1e-3));
+        CHECK_THAT(loop.coerciveForce, Catch::Matchers::WithinRel(data.coerciveForce, 5e-3));
+
+        // demagnetised: B(0) = 0, the small-signal permeability is mu_i, and it rises with the amplitude (Rayleigh)
+        CHECK(std::fabs(op.flux_density_at(0)) < 1e-4 * data.saturationFluxDensity);
+        auto secant = [&](double h) { return (op.flux_density_at(h) - op.flux_density_at(0)) / (mu0 * h); };
+        CHECK_THAT(secant(1e-3), Catch::Matchers::WithinRel(data.initialPermeability, 1e-3));
+        CHECK(secant(0.5 * data.coerciveForce) > secant(0.05 * data.coerciveForce));
+
+        // a biased minor loop closes: the same B at its top every cycle
+        {
+            auto minor = op;
+            const double bias = 3 * data.coerciveForce, swing = data.coerciveForce;
+            minor.apply(bias);
+            double firstTop = 0, top = 0;
+            for (int cycle = 0; cycle < 10; cycle++) {
+                top = minor.apply(bias + swing);
+                minor.apply(bias - swing);
+                if (cycle == 1) firstTop = top;
+            }
+            CHECK(top == firstTop);
+        }
+        // wiping-out: an excursion inside a larger one leaves no trace once the field passes the larger one's extremum
+        {
+            auto direct = op, withExcursion = op;
+            const double hc = data.coerciveForce;
+            direct.apply(2 * hc);
+            double expected = direct.apply(4 * hc);
+            withExcursion.apply(3 * hc);
+            withExcursion.apply(hc);
+            withExcursion.apply(2 * hc);
+            CHECK_THAT(withExcursion.apply(4 * hc), Catch::Matchers::WithinRel(expected, 1e-12));
+        }
+        // remanent states hold +-Br at H = 0
+        {
+            auto remanent = op;
+            remanent.set_remanent(1);
+            CHECK_THAT(remanent.flux_density_at(0), Catch::Matchers::WithinRel(data.remanence, 1e-6));
+            remanent.set_remanent(-1);
+            CHECK_THAT(remanent.flux_density_at(0), Catch::Matchers::WithinRel(-data.remanence, 1e-6));
+        }
+
+        // against the measured MAS loop at 25 C (bhCycle): RMS difference on both branches, as a share of Bsat (3.6 %
+        // when the shape was chosen; the median over the 53 measured MAS loops is 6.8 %)
+        std::vector<std::pair<double, double>> measured;
+        auto bhCycle = material.get_bh_cycle().value();
+        for (const auto& point : bhCycle) {
+            if (point.get_temperature() == temperature) {
+                measured.push_back({point.get_magnetic_field(), point.get_magnetic_flux_density()});
+            }
+        }
+        REQUIRE(measured.size() > 10);
+        size_t tip = 0;
+        for (size_t i = 1; i < measured.size(); i++) {
+            if (measured[i].first > measured[tip].first) tip = i;
+        }
+        const double tipField = measured[tip].first;
+        auto model = op;
+        for (int cycle = 0; cycle < 2; cycle++) { model.apply(tipField); model.apply(-tipField); }
+        model.apply(tipField);
+        // the falling branch is the measured loop after its tip, the rising one before it (the bhCycle starts on the rising branch)
+        double sum = 0;
+        auto falling = model, rising = model;
+        rising.apply(-tipField);
+        for (size_t i = 0; i < measured.size(); i++) {
+            double b = (i >= tip) ? falling.apply(measured[i].first) : 0;
+            if (i >= tip) sum += std::pow((b - measured[i].second) / data.saturationFluxDensity, 2);
+        }
+        for (size_t i = 0; i <= tip; i++) {
+            double b = rising.apply(measured[i].first);
+            sum += std::pow((b - measured[i].second) / data.saturationFluxDensity, 2);
+        }
+        const double rms = std::sqrt(sum / (measured.size() + 1));
+        INFO("N87 at 25 C: RMS branch difference " << 100 * rms << " % of Bsat");
+        CHECK(rms < 0.06);
+
+        // a material without a coercive force has no loop: refused as missing data
+        try {
+            OpenMagnetics::AmplitudePermeability::get_hysteresis_operator(OpenMagnetics::Core::resolve_material("A07"), 25);
+            FAIL("no exception");
+        }
+        catch (const OpenMagnetics::OpenMagneticsException& e) {
+            CHECK(e.code() == OpenMagnetics::ErrorCode::MATERIAL_DATA_MISSING);
         }
     }
 
@@ -1736,7 +1957,12 @@ namespace {
         auto gt1 = OpenMagnetics::Core::resolve_material("TDK GT1");
         CHECK_THAT(OpenMagnetics::Core::get_magnetic_flux_density_saturation(gt1, 25, false), Catch::Matchers::WithinRel(0.33, 1e-12));
         CHECK_THAT(OpenMagnetics::Core::get_magnetic_field_strength_saturation(gt1, 25), Catch::Matchers::WithinRel(4000.0, 1e-12));
-        CHECK_THAT(OpenMagnetics::Core::get_magnetic_flux_density_saturation(gt1, 80, false), Catch::Matchers::WithinRel(0.33, 1e-12));
+        // Past its only tabulated temperature GT1's Bsat falls towards Curie with the mean-field law (ABT #2885,
+        // MKF bec23a44); it used to be held at the 25 C value. Re-pinned to the law with Alf's yes (2026-12-04).
+        REQUIRE(gt1.get_curie_temperature());
+        const double gt1Curie = gt1.get_curie_temperature().value();
+        CHECK_THAT(OpenMagnetics::Core::get_magnetic_flux_density_saturation(gt1, 80, false),
+                   Catch::Matchers::WithinRel(0.33 * std::sqrt((gt1Curie - 80) / (gt1Curie - 25)), 1e-12));
         auto gt1Value = OpenMagnetics::AmplitudePermeability::get_amplitude_permeability(gt1, std::nullopt, 100.0, 25);
         REQUIRE(gt1Value);
         CHECK(std::isfinite(gt1Value.value()));
@@ -1760,7 +1986,7 @@ namespace {
 
     // ABT #1951 census: for every MAS material, at a few H, an answer is finite or the call throws, and no
     // throw is about a missing Br or Hc that the class estimator covers.
-    TEST_CASE("Amplitude permeability census: no material returns NaN", "[physical-model][amplitude-permeability][abt-1951]") {
+    TEST_CASE("Amplitude permeability census: no material returns NaN", "[physical-model][amplitude-permeability][abt-1951]" "[smoke-test]") {
         size_t answered = 0;
         size_t nonFinite = 0;
         size_t estimatorGaps = 0;
@@ -1989,7 +2215,7 @@ TEST_CASE("Test_Magnetisation_Curve_Of_3C90_Follows_Its_Datasheet_Loop", "[physi
     settings.reset();
 }
 
-TEST_CASE("Test_Magnetisation_Curve_Refuses_A_Malformed_Loop", "[physical-model][permeability][magnetisation-curve][bh-cycle]") {
+TEST_CASE("Test_Magnetisation_Curve_Refuses_A_Malformed_Loop", "[physical-model][permeability][magnetisation-curve][bh-cycle]" "[smoke-test]") {
     settings.reset();
     clear_databases();
     auto material = OpenMagnetics::Core::resolve_material("3C90");
@@ -2005,7 +2231,7 @@ TEST_CASE("Test_Magnetisation_Curve_Refuses_A_Malformed_Loop", "[physical-model]
     settings.reset();
 }
 
-TEST_CASE("Test_Magnetisation_Curve_Data_From_The_Advanced_File", "[physical-model][permeability][magnetisation-curve][bh-cycle]") {
+TEST_CASE("Test_Magnetisation_Curve_Data_From_The_Advanced_File", "[physical-model][permeability][magnetisation-curve][bh-cycle]" "[smoke-test]") {
     settings.reset();
     clear_databases();
     auto loadAdvanced = [](const std::string& name, const std::vector<std::pair<double, double>>& samples) {

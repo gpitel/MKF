@@ -161,6 +161,8 @@ class MagneticSimulator {
 
         SolvedLosses solve_losses_at_operating_temperature(const OperatingPoint& operatingPoint, Magnetic& magnetic,
                                                            WindingLossesScope windingLossesScope);
+        // Everything a loss solve depends on except the magnetic's full description, which the memo compares only
+        // between solves that share this key (ABT #2124).
         std::string loss_solve_key(const OperatingPoint& operatingPoint, const Magnetic& magnetic,
                                    WindingLossesScope windingLossesScope) const;
 
@@ -194,6 +196,11 @@ class MagneticSimulator {
         // per-operating-point methods below set it from theirs.
         void set_topology(std::optional<Topology> topology) {
             _magnetizingInductanceModel.set_topology(topology);
+        }
+        // The design's turns ratios for a coil lacking windings (see
+        // MagnetizingInductance::set_required_turns_ratios), set like the topology.
+        void set_required_turns_ratios(std::optional<std::vector<double>> turnsRatios) {
+            _magnetizingInductanceModel.set_required_turns_ratios(std::move(turnsRatios));
         }
 
         // One output per operating point. A point with no thermal operating point

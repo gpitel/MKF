@@ -116,6 +116,9 @@ static std::string load_ndjson_data(const std::string& resourcePath, std::option
 
 namespace OpenMagnetics {
 
+thread_local OpenMagnetics::Settings& settings = OpenMagnetics::Settings::GetInstance();
+thread_local std::map<OpenMagnetics::MagneticFilters, std::map<std::string, double>> _scorings;
+
 // ABT #113: freeze flag for the shared read-only catalogs (see the
 // THREAD-SAFETY CONTRACT in Utils.h). Atomic so workers can read it without
 // synchronization; only the orchestrating thread toggles it.
@@ -1042,6 +1045,15 @@ CoreShape find_core_shape_by_name(std::string name) {
         throw CoreShapeNotFoundException(name);
     }
     return coreShape.value();
+}
+
+bool is_proprietary_core_material(const CoreMaterial& coreMaterial) {
+    const auto& proprietary = Defaults().proprietaryCoreMaterialManufacturers;
+    return std::find(proprietary.begin(), proprietary.end(), coreMaterial.get_manufacturer_info().get_name()) != proprietary.end();
+}
+
+bool core_material_selectable_by_advisers(const CoreMaterial& coreMaterial) {
+    return settings.get_use_proprietary_materials() || !is_proprietary_core_material(coreMaterial);
 }
 
 std::vector<std::string> get_core_material_names(std::optional<std::string> manufacturer) {
@@ -3163,7 +3175,8 @@ Inputs inputs_autocomplete(Inputs inputs, std::optional<Magnetic> magnetic, json
                 requiredTurnsRatios.push_back(resolve_dimensional_values(turnsRatio));
             }
             if (magnetizingInductance) {
-                auto magnetizingCurrent = Inputs::calculate_magnetizing_current(operatingPoint, windingIndex, magnetizingInductance.value(), requiredTurnsRatios, true);
+                auto magnetizingCurrent = Inputs::calculate_magnetizing_current(operatingPoint, windingIndex, magnetizingInductance.value(), requiredTurnsRatios, true,
+                                                                                std::nullopt, nullptr, inputs.get_design_requirements().get_isolation_sides());
 
                 if (excitation.get_voltage() && excitation.get_voltage()->get_processed() && excitation.get_voltage()->get_processed()->get_duty_cycle()) {
                     auto processed = magnetizingCurrent.get_processed().value();
@@ -3284,6 +3297,13 @@ bool wind_magnetic_coil_as_described(Magnetic& magnetic, json configuration, std
     if (!configuration.contains("layersOrientation")) {
         layersOrientationGuard.before = magnetic.get_mutable_coil().preload_layers_orientation_from_stored_sections();
     }
+    // ABT #2899 (Alf, 2026-12-05): a stored design keeps the layer count its sections were forced to
+    // (sections[].numberLayers), as it keeps their orientation above; only for THIS wind, like the orientations.
+    struct NumberLayersGuard {
+        Coil& coil;
+        std::map<std::string, size_t> before;
+        ~NumberLayersGuard() { coil.restore_number_layers_per_section(before); }
+    } numberLayersGuard{magnetic.get_mutable_coil(), magnetic.get_mutable_coil().preload_number_layers_from_stored_sections()};
     if (configuration.contains("turnsAlignment")) {
         // Read FROM the configuration, as layersOrientation above: this was to_json(configuration[...],
         // value), which writes the SPREAD seed into the configuration, so every requested alignment
@@ -3448,6 +3468,14 @@ bool wind_magnetic_coil_as_described(Magnetic& magnetic, json configuration, std
                         throw CoilException(ErrorCode::COIL_WINDING_ERROR,
                             "Stated section '" + stated.get_name() + "' has no counterpart '" + woundName +
                             "' in the wound coil, so its rect was not kept");
+                    }
+                    // ABT #2899 (Alf, 2026-12-04): a stated section forced to more layers than its rect holds is
+                    // grown to hold them, never shrunk (and moved only as far as the window needs), so that one
+                    // is kept when it is no smaller than the stated rect along either axis.
+                    if (stated.get_number_layers() &&
+                        found->get_dimensions()[0] >= stated.get_dimensions()[0] - 1e-12 &&
+                        found->get_dimensions()[1] >= stated.get_dimensions()[1] - 1e-12) {
+                        continue;
                     }
                     for (size_t axis = 0; axis < 2; ++axis) {
                         if (std::abs(found->get_coordinates()[axis] - stated.get_coordinates()[axis]) > 1e-12 ||
@@ -3858,9 +3886,22 @@ Magnetic magnetic_autocomplete(Magnetic magnetic, json configuration, std::optio
         quickBobbinPins = settings.get_coil_quick_bobbin_pins_orientation();
     }
 
+    // A UI core is a U with its return leg closed by a plate (PIECE_AND_PLATE), wound on a former around one leg
+    // exactly as a U two-piece set is (Alf, 2026-11-29). The planar E+plate sets that share the core type are not.
+    const bool woundLikeTwoPieceSet = magnetic.get_mutable_core().get_type() == CoreType::TWO_PIECE_SET ||
+                                      magnetic.get_mutable_core().get_shape_family() == CoreShapeFamily::UI;
+    // A rectangular or planar winding is not put on a quick former: an edgewise or flat coil is wound on the bare
+    // window (Alf, 2026-11-30), whichever way the former was asked for.
+    auto flatWire = [&magnetic]() {
+        return magnetic.get_wire(0).get_type() == WireType::RECTANGULAR || magnetic.get_wire(0).get_type() == WireType::PLANAR;
+    };
+
     if (std::holds_alternative<std::string>(magnetic.get_mutable_coil().get_bobbin())) {
-        if (std::get<std::string>(magnetic.get_mutable_coil().get_bobbin()) == "Basic") {
-            bobbin = Bobbin::create_quick_bobbin(magnetic.get_mutable_core(), false, quickBobbinPins);
+        // "basic" and "Basic" are the same request, the fitted quick former (Alf, 2026-11-29): the lowercase
+        // spelling used to fall through to the per-core-type default below. A flat winding keeps the bare window.
+        if (std::get<std::string>(magnetic.get_mutable_coil().get_bobbin()) == "Basic" ||
+            std::get<std::string>(magnetic.get_mutable_coil().get_bobbin()) == "basic") {
+            bobbin = Bobbin::create_quick_bobbin(magnetic.get_mutable_core(), flatWire(), quickBobbinPins);
         }
         else if (std::get<std::string>(magnetic.get_mutable_coil().get_bobbin()) == "Dummy" || std::get<std::string>(magnetic.get_mutable_coil().get_bobbin()) == "None") {
             bobbin = Bobbin::create_quick_bobbin(magnetic.get_mutable_core(), true, quickBobbinPins);
@@ -3874,7 +3915,7 @@ Magnetic magnetic_autocomplete(Magnetic magnetic, json configuration, std::optio
     }
 
     if (!bobbin.get_functional_description() && !bobbin.get_processed_description()) {
-        if (magnetic.get_mutable_core().get_type() == CoreType::TWO_PIECE_SET && magnetic.get_wire(0).get_type() != WireType::RECTANGULAR && magnetic.get_wire(0).get_type() != WireType::PLANAR) {
+        if (woundLikeTwoPieceSet && !flatWire()) {
             bobbin = Bobbin::create_quick_bobbin(magnetic.get_mutable_core(), false, quickBobbinPins);
         }
         else {
@@ -3932,7 +3973,11 @@ Magnetic magnetic_autocomplete(Magnetic magnetic, json configuration, std::optio
             processedDescription.get_mutable_winding_windows()[0].set_sections_alignment(coilAlignment);
         }
         else {
-            if (magnetic.get_mutable_core().get_type() == CoreType::TWO_PIECE_SET) {
+            // A UI on its former stacks its sections on the leg as a U does; a UI without one (the bobbinless WE
+            // flat-cable products) keeps the spread alignment of a bare window.
+            const bool onFormer = processedDescription.get_wall_thickness() > 0 || processedDescription.get_column_thickness() > 0;
+            if (magnetic.get_mutable_core().get_type() == CoreType::TWO_PIECE_SET ||
+                (magnetic.get_mutable_core().get_shape_family() == CoreShapeFamily::UI && onFormer)) {
                 if (magnetic.get_mutable_coil().is_edge_wound_coil()) {
                     processedDescription.get_mutable_winding_windows()[0].set_sections_alignment(CoilAlignment::SPREAD);
                 }

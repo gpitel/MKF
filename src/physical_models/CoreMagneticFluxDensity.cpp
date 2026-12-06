@@ -3,6 +3,7 @@
 #include "processors/Inputs.h"
 #include "physical_models/MagnetizingInductance.h"
 #include "physical_models/ReluctanceNetwork.h"
+#include "constructive_models/CorePiece.h"
 #include "support/Exceptions.h"
 #include "support/Utils.h"
 #include <algorithm>
@@ -116,11 +117,25 @@ CoreMagneticFluxDensity::CoreMagneticFluxDensity(Core core, double temperature, 
     _frequency = frequency;
     _materials.push_back(core.resolve_material());
     _curves.push_back(InitialPermeability::get_magnetisation_curve(_materials.front(), temperature, frequency));
+    {
+        auto airCurve = std::make_shared<Curve>();
+        airCurve->fieldStrength = {0, 1};
+        airCurve->fluxDensity = {0, constants.vacuumPermeability};
+        airCurve->materialName = "air";
+        airCurve->saturationFluxDensity = std::numeric_limits<double>::infinity();
+        airCurve->paramagnetic = true;
+        airCurve->method = "air: B = mu0 H";
+        _airCurve = airCurve;
+    }
 
     auto coreType = core.get_functional_description().get_type();
     const auto shapeFamily = core.get_shape_family();
-    if (shapeFamily == CoreShapeFamily::DRUM || shapeFamily == CoreShapeFamily::ROD || shapeFamily == CoreShapeFamily::DRUM_RING ||
-        shapeFamily == CoreShapeFamily::DRUM_SEMISHIELDED || shapeFamily == CoreShapeFamily::DRUM_PLATE) {
+    if (shapeFamily == CoreShapeFamily::DRUM || shapeFamily == CoreShapeFamily::DRUM_RING || shapeFamily == CoreShapeFamily::DRUM_SEMISHIELDED) {
+        calibrate_drum_family(core);
+        return;
+    }
+    if (shapeFamily == CoreShapeFamily::ROD || shapeFamily == CoreShapeFamily::DRUM_PLATE) {
+        // A rod has no corner; a drum with a plate is a rectangular loop drawn at its own section depths.
         build_drum_family(core);
         find_region_twins();
         return;
@@ -147,7 +162,8 @@ CoreMagneticFluxDensity::CoreMagneticFluxDensity(Core core, double temperature, 
 
 void CoreMagneticFluxDensity::find_region_twins() {
     auto same = [](const Region& left, const Region& right) {
-        if (left.depth != right.depth || left.fluxShare != right.fluxShare || left.slices.size() != right.slices.size()) {
+        if (left.depth != right.depth || left.fluxShare != right.fluxShare || left.slices.size() != right.slices.size() ||
+            left.materialIndex != right.materialIndex || left.air != right.air) {
             return false;
         }
         for (size_t sliceIndex = 0; sliceIndex < left.slices.size(); ++sliceIndex) {
@@ -179,23 +195,25 @@ void CoreMagneticFluxDensity::find_region_twins() {
     }
 }
 
-void CoreMagneticFluxDensity::add_straight_region(const std::string& name, Point origin, Point alongFlux, double length,
+void CoreMagneticFluxDensity::add_straight_region(CoreFluxDensityRegionRole role, const std::string& name, Point origin, Point alongFlux, double length,
                                                   Point acrossFlux, double width, double depth, double fluxShare) {
     if (!(length > 0) || !(width > 0)) {
         return;
     }
     CoreFluxDensityCell cell;
     cell.region = name;
+    cell.role = role;
     cell.polygon = {origin,
                     {origin[0] + alongFlux[0] * length, origin[1] + alongFlux[1] * length},
                     {origin[0] + alongFlux[0] * length + acrossFlux[0] * width, origin[1] + alongFlux[1] * length + acrossFlux[1] * width},
                     {origin[0] + acrossFlux[0] * width, origin[1] + acrossFlux[1] * width}};
     cell.volume = length * width * depth / fluxShare;
     cell.materialIndex = _currentMaterialIndex;
+    cell.air = _currentAir;
     _cells.push_back(cell);
     Slice slice;
     slice.paths.push_back(Path{{_cells.size() - 1}, length, width, 0});
-    _regions.push_back(Region{name, {slice}, depth, fluxShare, _currentMaterialIndex});
+    _regions.push_back(Region{name, {slice}, depth, fluxShare, _currentMaterialIndex, _currentAir});
 }
 
 // The canonical geometry of a bend: every curvilinear square of the grid (row by row, column by column), its scale,
@@ -341,12 +359,14 @@ void CoreMagneticFluxDensity::add_bend_region(const std::string& name, Point cor
     std::vector<std::vector<std::optional<Path>>> pathsByColumn(numberColumns, std::vector<std::optional<Path>>(numberRows));
     for (const auto& square : geometry.squares) {
         // The whole curvilinear square is the path; the cut keeps a fraction of it.
-        pathsByColumn[square.column][square.row] = Path{{}, square.scale * step, square.scale * step, 0, 0};
+        auto& path = pathsByColumn[square.column][square.row];
+        path = Path{{}, square.scale * step, square.scale * step, 0, 0};
         if (!square.kept) {
             continue;
         }
         CoreFluxDensityCell cell;
         cell.region = name;
+        cell.role = CoreFluxDensityRegionRole::CORNER;
         for (const auto& point : square.clipped) {
             double drawnX = point[0] < 0 && canonicalWidthA != widthA ? point[0] * stretchA : point[0];
             double x = mirrorX ? -drawnX : drawnX;
@@ -355,15 +375,16 @@ void CoreMagneticFluxDensity::add_bend_region(const std::string& name, Point cor
         }
         cell.volume = square.clippedArea * depth / fluxShare;
         cell.materialIndex = _currentMaterialIndex;
+        cell.air = _currentAir;
         _cells.push_back(cell);
-        pathsByColumn[square.column][square.row]->cellIndexes.push_back(_cells.size() - 1);
-        pathsByColumn[square.column][square.row]->lengthFraction = std::min(1.0, square.clippedArea / square.fullArea);
+        path->cellIndexes.push_back(_cells.size() - 1);
+        path->lengthFraction = std::min(1.0, square.clippedArea / square.fullArea);
     }
 
     // Slices: one per column of the grid that keeps any cell. A column the end cuts clip is still solved whole, as the
     // band of the bend's field it is: its kept cells take their rows' B, and it adds to the region's MMF only the part
     // of the band the region keeps.
-    Region region{name, {}, depth, fluxShare, _currentMaterialIndex};
+    Region region{name, {}, depth, fluxShare, _currentMaterialIndex, _currentAir};
     for (size_t columnIndex = 0; columnIndex < numberColumns; ++columnIndex) {
         Slice slice;
         bool keepsCell = false;
@@ -458,25 +479,28 @@ void CoreMagneticFluxDensity::build_closed_core(Core core, double yokeDepth) {
     double lateralLegWidth = rightColumn.get_minimum_width() ? rightColumn.get_minimum_width().value() : rightColumn.get_width();
     // A moulded body's shell is drawn from the cavity to the body's edge (paint_drum_family_core), not at its column's
     // area-equivalent wall; its area is the column's all the same.
-    size_t postMaterial = 0, coverMaterial = 0, baseMaterial = 0;
+    // A region's material: an index into the map's materials, or nullopt for air (a moulded body's region with none).
+    std::optional<size_t> postMaterial = 0, coverMaterial = 0, baseMaterial = 0;
     if (family == CoreShapeFamily::MOLDED) {
         auto dimensions = flatten_dimensions(core.resolve_shape().get_dimensions().value());
         lateralLegWidth = (dimensions["A"] - dimensions["E"]) / 2;
         auto regionMaterials = core.resolve_region_materials();
         if (regionMaterials.size() > 1) {
-            // CorePieceMolded's regions: post, cover, base (the shell counted with the base).
-            std::vector<size_t> indices;
+            // CorePieceMolded's regions: post, cover, base (the shell over the cavity is the cover's). A region without a material
+            // is air, as CoreLosses and MagnetizingInductance take it: it carries the flux at mu0 and dissipates nothing.
+            std::vector<std::optional<size_t>> indices;
             for (const auto& regionMaterial : regionMaterials) {
-                if (!regionMaterial) {
-                    throw NotImplementedException("Core flux density map: a moulded body with an air region is not covered yet");
-                }
-                indices.push_back(add_material(regionMaterial.value()));
+                indices.push_back(regionMaterial ? std::optional<size_t>(add_material(regionMaterial.value())) : std::nullopt);
             }
             postMaterial = indices[0];
             coverMaterial = indices.size() > 1 ? indices[1] : indices[0];
             baseMaterial = indices.size() > 2 ? indices[2] : coverMaterial;
         }
     }
+    auto useMaterial = [&](std::optional<size_t> material) {
+        _currentAir = !material;
+        _currentMaterialIndex = material.value_or(0);
+    };
     const double lateralLegInnerFace = showingCoreWidth - lateralLegWidth;
     const double windowWidth = lateralLegInnerFace - mainLegInnerFace;
     if (!(windowWidth > 0) || !(lateralLegWidth > 0)) {
@@ -563,7 +587,7 @@ void CoreMagneticFluxDensity::build_closed_core(Core core, double yokeDepth) {
         }
         return LegCuts{topReach, bottomReach};
     };
-    auto addLegStraights = [&](const std::string& name, const std::vector<std::pair<double, double>>& gaps, LegCuts cuts,
+    auto addLegStraights = [&](CoreFluxDensityRegionRole role, const std::string& name, const std::vector<std::pair<double, double>>& gaps, LegCuts cuts,
                                double xLeft, double width, double legDepth) {
         double segmentTop = windowTop - cuts.top;
         double lowest = windowBottom + cuts.bottom;
@@ -580,7 +604,7 @@ void CoreMagneticFluxDensity::build_closed_core(Core core, double yokeDepth) {
         }
         ferrite.push_back({cursor, segmentTop});
         for (const auto& [bottom, top] : ferrite) {
-            add_straight_region(name, {xLeft, bottom}, {0, 1}, top - bottom, {1, 0}, width, legDepth, fluxShare);
+            add_straight_region(role, name, {xLeft, bottom}, {0, 1}, top - bottom, {1, 0}, width, legDepth, fluxShare);
         }
     };
 
@@ -588,6 +612,18 @@ void CoreMagneticFluxDensity::build_closed_core(Core core, double yokeDepth) {
     auto lateralGapIntervals = gapIntervals(rightColumn);
     auto mainCuts = legCuts(mainGapIntervals, mainLegWidth);
     auto lateralCuts = legCuts(lateralGapIntervals, lateralLegWidth);
+    // A moulded body's post or shell of another material than the plate it meets: the corner ends at the plate's face,
+    // the leg runs straight in its own material up to it, and no cell holds two materials. The shell over the cavity
+    // height is the cover pressing's (CorePieceMolded::get_region_shape_constants): it runs down to the base plate.
+    if (postMaterial != coverMaterial) {
+        mainCuts.top = 0;
+    }
+    if (postMaterial != baseMaterial) {
+        mainCuts.bottom = 0;
+    }
+    if (coverMaterial != baseMaterial) {
+        lateralCuts.bottom = 0;
+    }
     double topYokeCut = std::min(armReach * topYokeThickness, windowWidth / 2);
     double bottomYokeCut = std::min(armReach * bottomYokeThickness, windowWidth / 2);
 
@@ -595,77 +631,76 @@ void CoreMagneticFluxDensity::build_closed_core(Core core, double yokeDepth) {
     const std::string lateralName = whole ? "return leg" : "lateral column";
     const std::string topName = pieceAndPlate ? "plate" : "top yoke";
     const std::string bottomName = pieceAndPlate ? "back" : "bottom yoke";
-    _currentMaterialIndex = coverMaterial;
+    useMaterial(coverMaterial);
     add_bend_region(mainName + " / " + topName + " corner", {mainLegInnerFace, windowTop}, false, false, mainLegWidth, topYokeThickness,
                     mainCuts.top, topYokeCut, yokeDepth, fluxShare, mainDepth);
     add_bend_region(lateralName + " / " + topName + " corner", {lateralLegInnerFace, windowTop}, true, false, lateralLegWidth,
                     topYokeThickness, lateralCuts.top, topYokeCut, yokeDepth, fluxShare, lateralDepth);
-    _currentMaterialIndex = baseMaterial;
+    useMaterial(baseMaterial);
     add_bend_region(mainName + " / " + bottomName + " corner", {mainLegInnerFace, windowBottom}, false, true, mainLegWidth,
                     bottomYokeThickness, mainCuts.bottom, bottomYokeCut, yokeDepth, fluxShare, mainDepth);
     add_bend_region(lateralName + " / " + bottomName + " corner", {lateralLegInnerFace, windowBottom}, true, true, lateralLegWidth,
                     bottomYokeThickness, lateralCuts.bottom, bottomYokeCut, yokeDepth, fluxShare, lateralDepth);
 
-    _currentMaterialIndex = postMaterial;
-    addLegStraights(mainName, mainGapIntervals, mainCuts, mainLegInnerFace - mainLegWidth, mainLegWidth, mainDepth);
-    _currentMaterialIndex = baseMaterial;
-    addLegStraights(lateralName, lateralGapIntervals, lateralCuts, lateralLegInnerFace, lateralLegWidth, lateralDepth);
-    _currentMaterialIndex = coverMaterial;
-    add_straight_region(topName, {mainLegInnerFace + topYokeCut, windowTop}, {1, 0}, windowWidth - topYokeCut - topYokeCut, {0, 1},
+    useMaterial(postMaterial);
+    addLegStraights(CoreFluxDensityRegionRole::WOUND_COLUMN, mainName, mainGapIntervals, mainCuts, mainLegInnerFace - mainLegWidth, mainLegWidth, mainDepth);
+    useMaterial(coverMaterial);
+    addLegStraights(CoreFluxDensityRegionRole::RETURN_COLUMN, lateralName, lateralGapIntervals, lateralCuts, lateralLegInnerFace, lateralLegWidth, lateralDepth);
+    useMaterial(coverMaterial);
+    add_straight_region(CoreFluxDensityRegionRole::YOKE, topName, {mainLegInnerFace + topYokeCut, windowTop}, {1, 0}, windowWidth - topYokeCut - topYokeCut, {0, 1},
                         topYokeThickness, yokeDepth, fluxShare);
-    _currentMaterialIndex = baseMaterial;
-    add_straight_region(bottomName, {mainLegInnerFace + bottomYokeCut, coreBottom}, {1, 0}, windowWidth - bottomYokeCut - bottomYokeCut, {0, 1},
+    useMaterial(baseMaterial);
+    add_straight_region(CoreFluxDensityRegionRole::YOKE, bottomName, {mainLegInnerFace + bottomYokeCut, coreBottom}, {1, 0}, windowWidth - bottomYokeCut - bottomYokeCut, {0, 1},
                         bottomYokeThickness, yokeDepth, fluxShare);
     _currentMaterialIndex = 0;
+    _currentAir = false;
 }
 
-void CoreMagneticFluxDensity::calibrate_closed_core(Core core) {
-    // The plate of a core with round or irregular posts has no 2D depth: it is the one whose linear map has MKF's own
-    // reluctance, le / (mu0 mu Ae) (the IEC 60205 constants of the shape's CorePiece), so the map spreads the flux
-    // through a core MKF already describes, not through another one.
-    const double targetFactor = core.get_effective_length() / core.get_effective_area();
+void CoreMagneticFluxDensity::calibrate_depth(const std::function<void(double)>& build, double startDepth, double targetFactor,
+                                              const std::function<bool(const Region&)>& include, const std::string& what) {
     const double probeFlux = 1e-12;
-    auto loopFactor = [&](double yokeDepth) {
+    auto loopFactor = [&](double depth) {
         _cells.clear();
         _regions.clear();
         _bendGeometries.clear();
-        build_closed_core(core, yokeDepth);
+        build(depth);
         _regionTwins.assign(_regions.size(), 0);
         for (size_t index = 0; index < _regions.size(); ++index) {
             _regionTwins[index] = index;
         }
         auto instant = calculate_flux_densities(probeFlux);
-        // The geometric factor sum(l / A): each region's MMF times its own grade's initial permeability.
+        // The geometric factor sum(l / A): each region's MMF times its own material's initial permeability (mu0 for air).
         double factor = 0;
         for (size_t regionIndex = 0; regionIndex < _regions.size(); ++regionIndex) {
-            factor += instant.regionMagnetomotiveForces[regionIndex] * incremental_permeability(*_curves[_regions[regionIndex].materialIndex], 0);
+            if (include(_regions[regionIndex])) {
+                factor += instant.regionMagnetomotiveForces[regionIndex] * incremental_permeability(region_curve(_regions[regionIndex]), 0);
+            }
         }
         return factor / probeFlux;
     };
-    // The factor falls strictly as the plate deepens: a bracket grown outwards from the core's own depth by factors of 2
-    // (up to 50 either way), then the secant on log(depth), safeguarded by bisection.
-    const double processedDepth = core.get_processed_description()->get_depth();
-    double low = processedDepth;
-    double high = processedDepth;
+    // The factor falls strictly as the depth grows: a bracket grown outwards from startDepth by factors of 2 (up to 50
+    // either way), then the secant on log(depth), safeguarded by bisection.
+    double low = startDepth;
+    double high = startDepth;
     double factorLow = loopFactor(low) - targetFactor;
     double factorHigh = factorLow;
-    while (!(factorHigh < 0) && high < processedDepth * 50) {
+    while (!(factorHigh < 0) && high < startDepth * 50) {
         low = high;
         factorLow = factorHigh;
-        high = std::min(high * 2, processedDepth * 50);
+        high = std::min(high * 2, startDepth * 50);
         factorHigh = loopFactor(high) - targetFactor;
     }
-    while (!(factorLow > 0) && low > processedDepth / 50) {
+    while (!(factorLow > 0) && low > startDepth / 50) {
         high = low;
         factorHigh = factorLow;
-        low = std::max(low / 2, processedDepth / 50);
+        low = std::max(low / 2, startDepth / 50);
         factorLow = loopFactor(low) - targetFactor;
     }
     if (!(factorLow > 0) || !(factorHigh < 0)) {
         throw CalculationException(ErrorCode::CALCULATION_INVALID_RESULT,
-                                   "Core flux density map: no plate depth between " + std::to_string(processedDepth / 50) + " and " +
-                                       std::to_string(processedDepth * 50) +
-                                       " m gives this core MKF's effective le / Ae; its legs alone already exceed or fall short of it");
+                                   "Core flux density map: no " + what + " between " + std::to_string(startDepth / 50) + " and " +
+                                       std::to_string(startDepth * 50) +
+                                       " m gives this core MKF's reluctance; the rest of the core alone already exceeds or falls short of it");
     }
     double logLow = std::log(low), logHigh = std::log(high);
     for (size_t iteration = 0; iteration < 60; ++iteration) {
@@ -687,7 +722,39 @@ void CoreMagneticFluxDensity::calibrate_closed_core(Core core) {
             factorHigh = factorNext;
         }
     }
-    throw CalculationException(ErrorCode::CALCULATION_DIVERGED, "Core flux density map: the plate depth did not converge");
+    throw CalculationException(ErrorCode::CALCULATION_DIVERGED, "Core flux density map: the " + what + " did not converge");
+}
+
+void CoreMagneticFluxDensity::calibrate_closed_core(Core core) {
+    // The plate of a core with round or irregular posts has no 2D depth: it is the one whose linear map has MKF's own
+    // reluctance, le / (mu0 mu Ae) (the IEC 60205 constants of the shape's CorePiece), so the map spreads the flux
+    // through a core MKF already describes, not through another one.
+    calibrate_depth([&](double yokeDepth) { build_closed_core(core, yokeDepth); }, core.get_processed_description()->get_depth(),
+                    core.get_effective_length() / core.get_effective_area(), [](const Region&) { return true; }, "plate depth");
+}
+
+void CoreMagneticFluxDensity::calibrate_drum_family(Core core) {
+    // MKF's drum: its post, the IEC 60205 corners and the radial flanges (CorePieceDrum::get_shape_constants); a shielded
+    // or semi-shielded drum's ring or shell is a section of its own (get_mixed_material_constants: drum c1 first), which
+    // the map carries straight and leaves out of this sum.
+    auto piece = CorePiece::factory(core.resolve_shape());
+    double drumFactor;
+    if (auto mixed = piece->get_mixed_material_constants()) {
+        drumFactor = mixed.value()[0];
+    }
+    else {
+        drumFactor = std::get<0>(piece->get_shape_constants());
+    }
+    if (!(drumFactor > 0)) {
+        throw InvalidInputException(ErrorCode::INVALID_CORE_DATA, "Core flux density map: the drum's shape constants are not positive");
+    }
+    const double postRadius = flatten_dimensions(core.resolve_shape().get_dimensions().value())["C"] / 2;
+    calibrate_depth([&](double cornerDepth) { build_drum_family(core, cornerDepth); }, std::numbers::pi * postRadius, drumFactor,
+                    [](const Region& region) { return region.name != "ring" && region.name != "shell"; }, "drum corner depth");
+}
+
+const CoreMagneticFluxDensity::Curve& CoreMagneticFluxDensity::region_curve(const Region& region) const {
+    return region.air ? *_airCurve : *_curves[region.materialIndex];
 }
 
 size_t CoreMagneticFluxDensity::add_material(const CoreMaterial& material) {
@@ -701,7 +768,7 @@ size_t CoreMagneticFluxDensity::add_material(const CoreMaterial& material) {
     return _materials.size() - 1;
 }
 
-void CoreMagneticFluxDensity::build_drum_family(Core core) {
+void CoreMagneticFluxDensity::build_drum_family(Core core, std::optional<double> cornerDepth) {
     auto family = core.get_shape_family();
     auto dimensions = flatten_dimensions(core.resolve_shape().get_dimensions().value());
     auto letter = [&](const std::string& name) {
@@ -723,13 +790,18 @@ void CoreMagneticFluxDensity::build_drum_family(Core core) {
         double radius = letter("A") / 2;
         double length = letter("B");
         double area = core.get_columns()[0].get_area();
-        add_straight_region("rod", {0, -length / 2}, {0, 1}, length, {1, 0}, radius, area * fluxShare / radius, fluxShare);
+        add_straight_region(CoreFluxDensityRegionRole::WOUND_COLUMN, "rod", {0, -length / 2}, {0, 1}, length, {1, 0}, radius, area * fluxShare / radius, fluxShare);
         return;
     }
 
     if (family == CoreShapeFamily::DRUM_PLATE) {
-        // A rectangular drum closed by a lid: one loop, post (along x) -> flange -> lid -> flange, each limb its own
-        // rectangular section. Drawn whole (x along the post axis, y up), the post at the bottom.
+        // A rectangular drum closed by a lid: one loop, post -> flange -> lid -> flange, each limb its own rectangular
+        // section. Built with x along the post axis and y up the drum height, the post in the middle of the height B
+        // (CorePieceDrumPlate: the winding window is (B - F) / 2 on either side of it), the lid on top. The flanges below
+        // the post carry no flux in MKF's model and have no cells. The cells are then placed in the frame the coil is
+        // drawn in (the drum family's: vertical along the post axis, centred on it; x across the drum height, centred
+        // on the post), the lid on the +x side.
+        const size_t firstCell = _cells.size();
         double length = letter("A");
         double flangeThickness = letter("D");
         double height = letter("B");
@@ -738,8 +810,10 @@ void CoreMagneticFluxDensity::build_drum_family(Core core) {
         double postDepth = dimensions.count("G") && dimensions["G"] > 0 ? dimensions["G"] : depth;
         double lidThickness = letter("J");
         double lidDepth = dimensions.count("L") && dimensions["L"] > 0 ? dimensions["L"] : depth;
+        double postBottom = (height - postHeight) / 2;
+        double postTop = postBottom + postHeight;
         double windowWidth = length - 2 * flangeThickness;
-        double windowHeight = height - postHeight;
+        double windowHeight = height - postTop;
         if (!(windowWidth > 0) || !(windowHeight > 0)) {
             throw InvalidInputException(ErrorCode::INVALID_CORE_DATA, "Core flux density map: the drum-and-plate shape has no winding window");
         }
@@ -751,13 +825,18 @@ void CoreMagneticFluxDensity::build_drum_family(Core core) {
         double legCutBottom = std::min(armReach * flangeThickness, windowHeight / 2);
         add_bend_region("flange / lid corner", {flangeThickness, height}, false, false, flangeThickness, lidThickness, legCut, lidCut, lidDepth, share, depth);
         add_bend_region("flange / lid corner", {length - flangeThickness, height}, true, false, flangeThickness, lidThickness, legCut, lidCut, lidDepth, share, depth);
-        add_bend_region("flange / post corner", {flangeThickness, postHeight}, false, true, flangeThickness, postHeight, legCutBottom, postCut, postDepth, share, depth);
-        add_bend_region("flange / post corner", {length - flangeThickness, postHeight}, true, true, flangeThickness, postHeight, legCutBottom, postCut, postDepth, share, depth);
+        add_bend_region("flange / post corner", {flangeThickness, postTop}, false, true, flangeThickness, postHeight, legCutBottom, postCut, postDepth, share, depth);
+        add_bend_region("flange / post corner", {length - flangeThickness, postTop}, true, true, flangeThickness, postHeight, legCutBottom, postCut, postDepth, share, depth);
         double legStraight = windowHeight - legCut - legCutBottom;
-        add_straight_region("flange", {0, postHeight + legCutBottom}, {0, 1}, legStraight, {1, 0}, flangeThickness, depth, share);
-        add_straight_region("flange", {length - flangeThickness, postHeight + legCutBottom}, {0, 1}, legStraight, {1, 0}, flangeThickness, depth, share);
-        add_straight_region("lid", {flangeThickness + lidCut, height}, {1, 0}, windowWidth - lidCut - lidCut, {0, 1}, lidThickness, lidDepth, share);
-        add_straight_region("post", {flangeThickness + postCut, 0}, {1, 0}, windowWidth - postCut - postCut, {0, 1}, postHeight, postDepth, share);
+        add_straight_region(CoreFluxDensityRegionRole::RETURN_COLUMN, "flange", {0, postTop + legCutBottom}, {0, 1}, legStraight, {1, 0}, flangeThickness, depth, share);
+        add_straight_region(CoreFluxDensityRegionRole::RETURN_COLUMN, "flange", {length - flangeThickness, postTop + legCutBottom}, {0, 1}, legStraight, {1, 0}, flangeThickness, depth, share);
+        add_straight_region(CoreFluxDensityRegionRole::YOKE, "lid", {flangeThickness + lidCut, height}, {1, 0}, windowWidth - lidCut - lidCut, {0, 1}, lidThickness, lidDepth, share);
+        add_straight_region(CoreFluxDensityRegionRole::WOUND_COLUMN, "post", {flangeThickness + postCut, postBottom}, {1, 0}, windowWidth - postCut - postCut, {0, 1}, postHeight, postDepth, share);
+        for (size_t cell = firstCell; cell < _cells.size(); ++cell) {
+            for (auto& point : _cells[cell].polygon) {
+                point = {point[1] - height / 2, point[0] - length / 2};
+            }
+        }
         return;
     }
 
@@ -784,7 +863,7 @@ void CoreMagneticFluxDensity::build_drum_family(Core core) {
         double cut = std::min(armReach * thickness, groove);
         double postCut = std::min(armReach * postRadius, windowHeight / 2);
         add_bend_region("post / " + name + " corner", {postRadius, cornerY}, false, below, postRadius, thickness, postCut, cut,
-                        pi * postRadius, fluxShare, postDepth);
+                        cornerDepth.value_or(pi * postRadius), fluxShare, postDepth);
         // Beyond the corner, radial rings in a geometric progression to the rim, each pi rho deep at its middle radius.
         double inner = postRadius + cut;
         if (!(flangeRadius > inner)) {
@@ -795,13 +874,13 @@ void CoreMagneticFluxDensity::build_drum_family(Core core) {
         for (size_t slice = 0; slice < flangeSlices; ++slice) {
             double from = inner * std::pow(ratio, static_cast<double>(slice));
             double to = slice + 1 == flangeSlices ? flangeRadius : inner * std::pow(ratio, static_cast<double>(slice + 1));
-            add_straight_region(name, {from, y}, {1, 0}, to - from, {0, 1}, thickness, pi * (from + to) / 2, fluxShare);
+            add_straight_region(CoreFluxDensityRegionRole::YOKE, name, {from, y}, {1, 0}, to - from, {0, 1}, thickness, pi * (from + to) / 2, fluxShare);
         }
         return postCut;
     };
     double topPostCut = addFlange("top flange", windowTop, false, topFlange);
     double bottomPostCut = addFlange("bottom flange", windowBottom, true, bottomFlange);
-    add_straight_region("post", {0, windowBottom + bottomPostCut}, {0, 1}, windowHeight - topPostCut - bottomPostCut, {1, 0}, postRadius,
+    add_straight_region(CoreFluxDensityRegionRole::WOUND_COLUMN, "post", {0, windowBottom + bottomPostCut}, {0, 1}, windowHeight - topPostCut - bottomPostCut, {1, 0}, postRadius,
                         postDepth, fluxShare);
 
     if (family == CoreShapeFamily::DRUM_RING || family == CoreShapeFamily::DRUM_SEMISHIELDED) {
@@ -827,7 +906,7 @@ void CoreMagneticFluxDensity::build_drum_family(Core core) {
         }
         double ringArea = pi * (outerRadius * outerRadius - innerRadius * innerRadius);
         double ringWidth = outerRadius - innerRadius;
-        add_straight_region(family == CoreShapeFamily::DRUM_RING ? "ring" : "shell", {innerRadius, -ringHeight / 2}, {0, 1}, ringHeight,
+        add_straight_region(CoreFluxDensityRegionRole::RETURN_COLUMN, family == CoreShapeFamily::DRUM_RING ? "ring" : "shell", {innerRadius, -ringHeight / 2}, {0, 1}, ringHeight,
                             {1, 0}, ringWidth, ringArea * fluxShare / ringWidth, fluxShare);
         _currentMaterialIndex = 0;
     }
@@ -860,6 +939,8 @@ void CoreMagneticFluxDensity::build_toroid(Core core) {
         double centre = (inner + outer) / 2;
         CoreFluxDensityCell cell;
         cell.region = "ring";
+        // The whole ring is wound.
+        cell.role = CoreFluxDensityRegionRole::WOUND_COLUMN;
         for (size_t segment = 0; segment <= numberSegments; ++segment) {
             // The closing vertex is the opening one exactly: sin(2 pi) is not 0 in floating point, and a seam vertex off the
             // x axis breaks the crossing count of a point on it.
@@ -1021,7 +1102,7 @@ CoreFluxDensityInstant CoreMagneticFluxDensity::calculate_flux_densities(double 
     std::vector<std::vector<std::pair<double, std::vector<double>>>> solvedSlices(_regions.size());
     for (size_t regionIndex = 0; regionIndex < _regions.size(); ++regionIndex) {
         const auto& region = _regions[regionIndex];
-        const auto& curve = *_curves[region.materialIndex];
+        const auto& curve = region_curve(region);
         const double initialRelativePermeability = incremental_permeability(curve, 0) / constants.vacuumPermeability;
         double regionFlux = region.fluxShare * magnitude;
         const size_t twin = _regionTwins[regionIndex];
@@ -1156,6 +1237,7 @@ CoreFluxDensityWaveform CoreMagneticFluxDensity::calculate_waveform(const CoreMa
     result.materials = map.get_materials();
     result.frequency = frequency;
     result.temperature = temperature;
+    result.magnetisationCurveFrequency = map._frequency;
     double largestFlux = -1;
     // The map is odd in the flux (calculate_flux_densities solves |flux| and applies its sign), so a sample whose |flux|
     // was already solved is that solution, sign applied: the same numbers, bit for bit.
@@ -1196,6 +1278,73 @@ CoreFluxDensityWaveform CoreMagneticFluxDensity::calculate_waveform(const CoreMa
     return result;
 }
 
+namespace {
+// A cell's signed B(t) as a flux density excitation of its own, the one calculate_core_losses prices.
+OperatingPointExcitation cell_flux_density_excitation(const std::vector<double>& time, const std::vector<double>& data, double frequency) {
+    Waveform cellWaveform;
+    cellWaveform.set_time(time);
+    cellWaveform.set_data(data);
+    SignalDescriptor fluxDensity;
+    fluxDensity.set_waveform(cellWaveform);
+    fluxDensity.set_harmonics(Inputs::calculate_harmonics_data(cellWaveform, frequency));
+    fluxDensity.set_processed(Inputs::calculate_processed_data(fluxDensity, cellWaveform, false));
+    OperatingPointExcitation excitation;
+    excitation.set_frequency(frequency);
+    excitation.set_magnetic_flux_density(fluxDensity);
+    return excitation;
+}
+}  // namespace
+
+OperatingPointExcitation CoreMagneticFluxDensity::calculate_cell_excitation(const CoreFluxDensityWaveform& waveform, size_t cellIndex) {
+    if (cellIndex >= waveform.cells.size()) {
+        throw InvalidInputException(ErrorCode::INVALID_INPUT, "Core flux density map: cell " + std::to_string(cellIndex) +
+                                    " is not among the waveform's " + std::to_string(waveform.cells.size()) + " cells");
+    }
+    if (waveform.fluxDensities.size() != waveform.time.size() || waveform.time.size() < 2) {
+        throw InvalidInputException(ErrorCode::MISSING_DATA, "Core flux density map: the flux density waveform has no sampled period");
+    }
+    if (!(waveform.frequency > 0)) {
+        throw InvalidInputException(ErrorCode::MISSING_DATA, "Core flux density map: the flux density waveform has no frequency");
+    }
+    std::vector<double> data(waveform.time.size());
+    for (size_t sample = 0; sample < waveform.time.size(); ++sample) {
+        data[sample] = waveform.fluxDensities[sample][cellIndex];
+    }
+    return cell_flux_density_excitation(waveform.time, data, waveform.frequency);
+}
+
+RoshenDynamicBhLoop CoreMagneticFluxDensity::calculate_cell_bh_loop(const Core& core, const CoreFluxDensityWaveform& waveform, size_t cellIndex) {
+    auto excitation = calculate_cell_excitation(waveform, cellIndex);
+    const auto& cell = waveform.cells[cellIndex];
+    if (cell.air) {
+        throw InvalidInputException(ErrorCode::INVALID_INPUT, "Core B-H loop: cell " + std::to_string(cellIndex) + " (" + cell.region +
+                                    ") is air, which has no B-H loop");
+    }
+    if (cell.materialIndex != 0) {
+        throw NotImplementedException("Core B-H loop: cell " + std::to_string(cellIndex) + " (" + cell.region +
+                                      ") is of another material than the core's own; the Roshen loop is built on the core's material");
+    }
+    if (waveform.materials.empty()) {
+        throw InvalidInputException(ErrorCode::MISSING_DATA, "Core B-H loop: the flux density waveform carries no materials");
+    }
+    const auto data = excitation.get_magnetic_flux_density()->get_waveform()->get_data();
+    double minimum = std::numeric_limits<double>::max();
+    double maximum = std::numeric_limits<double>::lowest();
+    for (double value : data) {
+        minimum = std::min(minimum, value);
+        maximum = std::max(maximum, value);
+    }
+    // The loop's centre, as get_dynamic_bh_loop reads it, and the map's own H there: the inverse of the magnetisation
+    // curve the cell was solved on (field_strength), odd in B.
+    double magneticFluxDensityDcBias = (maximum + minimum) / 2;
+    auto curve = InitialPermeability::get_magnetisation_curve(waveform.materials[0], waveform.temperature, waveform.magnetisationCurveFrequency);
+    double magneticFieldStrengthDcBias = std::copysign(
+        InitialPermeability::get_magnetomotive_force_for_flux_density(*curve, std::abs(magneticFluxDensityDcBias), 1.0, 1.0, 0.0).first,
+        magneticFluxDensityDcBias);
+    CoreLossesRoshenModel roshen;
+    return roshen.get_dynamic_bh_loop(core, excitation, waveform.temperature, magneticFieldStrengthDcBias);
+}
+
 CoreLossDensityMap CoreMagneticFluxDensity::calculate_core_losses(const Magnetic&, const CoreFluxDensityWaveform& waveform) {
     return calculate_core_losses(waveform);
 }
@@ -1223,6 +1372,13 @@ CoreLossDensityMap CoreMagneticFluxDensity::calculate_core_losses(const CoreFlux
         for (size_t sample = 0; sample < waveform.time.size(); ++sample) {
             data[sample] = waveform.fluxDensities[sample][cell];
         }
+        // Air (a moulded body's region with no material) carries flux but no loss; its volume is the body's, as CoreLosses
+        // counts it.
+        if (waveform.cells[cell].air) {
+            result.volumetricLosses[cell] = 0;
+            result.volume += waveform.cells[cell].volume;
+            continue;
+        }
         const size_t materialIndex = waveform.cells[cell].materialIndex;
         if (materialIndex >= waveform.materials.size()) {
             throw InvalidInputException(ErrorCode::INVALID_INPUT, "Core loss map: a cell's material is not among the waveform's");
@@ -1246,16 +1402,7 @@ CoreLossDensityMap CoreMagneticFluxDensity::calculate_core_losses(const CoreFlux
             result.volume += waveform.cells[cell].volume;
             continue;
         }
-        Waveform cellWaveform;
-        cellWaveform.set_time(waveform.time);
-        cellWaveform.set_data(data);
-        SignalDescriptor fluxDensity;
-        fluxDensity.set_waveform(cellWaveform);
-        fluxDensity.set_harmonics(Inputs::calculate_harmonics_data(cellWaveform, waveform.frequency));
-        fluxDensity.set_processed(Inputs::calculate_processed_data(fluxDensity, cellWaveform, false));
-        OperatingPointExcitation excitation;
-        excitation.set_frequency(waveform.frequency);
-        excitation.set_magnetic_flux_density(fluxDensity);
+        OperatingPointExcitation excitation = cell_flux_density_excitation(waveform.time, data, waveform.frequency);
         double volumetricLosses = coreLossesModel.get_core_volumetric_losses(material, excitation, waveform.temperature);
         volumetricLossesByWaveform.emplace(std::move(key), volumetricLosses);
         result.volumetricLosses[cell] = volumetricLosses;

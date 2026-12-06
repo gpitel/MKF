@@ -6,6 +6,7 @@
 #include "json.hpp"
 
 #include <algorithm>
+#include <set>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -17,7 +18,7 @@ using namespace OpenMagnetics;
 
 namespace {
 
-TEST_CASE("LibraryContext: TypeFilterSet predicate", "[library-context][smoke-test]") {
+TEST_CASE("LibraryContext: TypeFilterSet predicate", "[library-context]") {
     TypeFilterSet f;
     REQUIRE(f.empty());
     REQUIRE(f.accepts("anything"));
@@ -55,7 +56,7 @@ TEST_CASE("LibraryContext: bad JSON throws", "[library-context][smoke-test]") {
     REQUIRE_THROWS(ctx.loadFromString(R"({"cores":[{"name":"x","bogus":1}]})", LibraryContext::LoadMode::Replace));
 }
 
-TEST_CASE("LibraryContext: empty context Scope is a no-op", "[library-context][smoke-test]") {
+TEST_CASE("LibraryContext: empty context Scope is a no-op", "[library-context]") {
     if (wireDatabase.empty()) load_wires();
     auto before = wireDatabase.size();
     {
@@ -126,7 +127,7 @@ TEST_CASE("LibraryContext: filterWiresByConstraints respects wire type", "[libra
     }
 }
 
-TEST_CASE("LibraryContext: the bobbin fits a Replace scope builds from its own shapes end with the scope", "[library-context][smoke-test]") {
+TEST_CASE("LibraryContext: the bobbin fits a Replace scope builds from its own shapes end with the scope", "[library-context]") {
     // A Replace scope empties the bobbin catalogue, so a bobbin query inside it re-fits the bobbin interpolators and
     // the own-former table over the formers of the scope's shapes only. Those fits must not outlive the scope: they
     // used to, and the next full-catalogue advise read an E 19/8/10 window's filling factor as -0.04 ("no usable
@@ -273,7 +274,7 @@ TEST_CASE("LibraryContext: Replace ctx adviser returns results from the context 
     REQUIRE(coreShapeDatabase.size() > 100);
 }
 
-TEST_CASE("LibraryContext: wire advising inside a scope never lazily reloads the public catalog", "[library-context][adviser]") {
+TEST_CASE("LibraryContext: wire advising inside a scope never lazily reloads the public catalog", "[library-context][adviser]" "[smoke-test]") {
     // A Replace context WITHOUT wires: inside its scope the wire pool is
     // empty and must STAY empty. The lazy load_wires() fallbacks in
     // WireAdviser/CoilAdviser would otherwise silently refill the shared
@@ -322,4 +323,77 @@ TEST_CASE("LibraryContext: wire advising inside a scope never lazily reloads the
 
     // The public catalog is restored once the scoped call returns.
     REQUIRE(!wireDatabase.empty());
+}
+
+TEST_CASE("MagneticAdviser: a single wire type allowlist keeps synthesized litz out", "[library-context][adviser][abt-2690]") {
+    // ABT #2690: the wire-type allowlist filtered the catalogue, but the litz the wire adviser synthesizes joined the
+    // coil adviser's pool afterwards whatever was allowed: the buck inductor of MAS examples/03_buck_inductor_pq3230_n95
+    // asked on PQ cores with FOIL only came back 'PQ 65/44 ... | Synthesized Litz 68x0.177mm'. A request is answered
+    // with the type it allows, or with nothing.
+    OpenMagnetics::Inputs inputs(json::parse(R"({"designRequirements": {"magnetizingInductance": {"nominal": 2.2e-05}, "turnsRatios": [], "topology": "buckConverter"},
+        "operatingPoints": [{"name": "Operating Point 1", "conditions": {"ambientTemperature": 60}, "excitationsPerWinding": [{"frequency": 200000,
+        "current": {"processed": {"label": "triangular", "peakToPeak": 4.0, "offset": 20.0, "dutyCycle": 0.5}},
+        "voltage": {"processed": {"label": "rectangular", "peakToPeak": 48, "offset": 0, "dutyCycle": 0.35}}}]}]})"));
+    auto advisedWireTypes = [&](const std::string& wireType) {
+        AdviserConstraints constraints;
+        constraints.shapeFamily.allowed = {"PQ"};
+        constraints.wireType.allowed = {wireType};
+        MagneticAdviser adviser;
+        adviser.set_application(MAS::MagneticApplication::POWER);
+        adviser.set_core_mode(CoreAdviser::CoreAdviserModes::STANDARD_CORES);
+        std::set<WireType> types;
+        for (auto& [mas, score] : adviser.get_advised_magnetic(inputs, size_t(1), nullptr, constraints)) {
+            auto& coil = mas.get_mutable_magnetic().get_mutable_coil();
+            for (size_t windingIndex = 0; windingIndex < coil.get_functional_description().size(); ++windingIndex) {
+                types.insert(coil.get_wire_type(windingIndex));
+            }
+        }
+        return types;
+    };
+    // the premise: litz is what the adviser winds these cores with when it may
+    REQUIRE(advisedWireTypes("LITZ") == std::set<WireType>{WireType::LITZ});
+    for (const std::string wireType : {"FOIL", "ROUND"}) {
+        CAPTURE(wireType);
+        auto types = advisedWireTypes(wireType);
+        CHECK(types.count(WireType::LITZ) == 0);
+        CHECK(types.size() <= 1);
+    }
+    CHECK(advisedWireTypes("ROUND") == std::set<WireType>{WireType::ROUND});
+}
+
+TEST_CASE("MagneticAdviser: an empty answer says why, as enums", "[library-context][adviser][abt-2692]") {
+    // ABT #2692: 23 core families came back empty from the MagneticAdviser with no reason at all, in under a
+    // millisecond for most. An empty answer now carries typed causes: EPQ has no shapes in the catalogue, the C shapes
+    // are never made into candidates (the standard-cores search skips C, PQI, UI and UT), EPX's cores all leave at a
+    // filter. A run that designs something states no cause, and one adviser reused does not keep the last run's.
+    OpenMagnetics::Inputs inputs(json::parse(R"({"designRequirements": {"magnetizingInductance": {"nominal": 2.2e-05}, "turnsRatios": [], "topology": "buckConverter"},
+        "operatingPoints": [{"name": "Operating Point 1", "conditions": {"ambientTemperature": 60}, "excitationsPerWinding": [{"frequency": 200000,
+        "current": {"processed": {"label": "triangular", "peakToPeak": 4.0, "offset": 20.0, "dutyCycle": 0.5}},
+        "voltage": {"processed": {"label": "rectangular", "peakToPeak": 48, "offset": 0, "dutyCycle": 0.35}}}]}]})"));
+    MagneticAdviser adviser;
+    adviser.set_application(MAS::MagneticApplication::POWER);
+    adviser.set_core_mode(CoreAdviser::CoreAdviserModes::STANDARD_CORES);
+    auto advise = [&](const std::string& family) {
+        AdviserConstraints constraints;
+        constraints.shapeFamily.allowed = {family};
+        constraints.wireType.allowed = {"ROUND"};
+        return adviser.get_advised_magnetic(inputs, size_t(1), nullptr, constraints);
+    };
+    using Causes = std::vector<EmptyAdviceCause>;
+
+    REQUIRE(advise("EPQ").empty());
+    CHECK(adviser.get_empty_advice() == Causes{{EmptyAdviceReason::NO_CORES_IN_CATALOGUE, std::nullopt}});
+
+    REQUIRE(advise("C").empty());
+    CHECK(adviser.get_empty_advice() == Causes{{EmptyAdviceReason::NO_CORE_ELIGIBLE, std::nullopt}});
+
+    REQUIRE(advise("EPX").empty());
+    REQUIRE(!adviser.get_empty_advice().empty());
+    for (const auto& cause : adviser.get_empty_advice()) {
+        CHECK(cause.reason == EmptyAdviceReason::FILTERED_OUT);
+        CHECK(cause.filter.has_value());
+    }
+
+    REQUIRE(!advise("PQ").empty());
+    CHECK(adviser.get_empty_advice().empty());
 }

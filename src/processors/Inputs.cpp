@@ -542,7 +542,7 @@ std::optional<Inputs::WindingConduction> Inputs::calculate_winding_conduction(co
             }
             std::vector<bool> conducting(gridPoints);
             for (size_t pointIndex = 0; pointIndex < gridPoints; ++pointIndex) {
-                conducting[pointIndex] = std::fabs(data[pointIndex]) > peak * 0.01;
+                conducting[pointIndex] = std::fabs(data[pointIndex]) > peak * negligibleCurrentFraction;
             }
             conduction.currents.push_back(data);
             conduction.conducting.push_back(conducting);
@@ -615,6 +615,24 @@ bool windings_alternate(const Inputs::WindingConduction& conduction) {
     return numberPointsNotConductingAtTheSameTime > gridPoints * 0.1;
 }
 
+static bool windings_conduct_together(const Inputs::WindingConduction& conduction) {
+    // ABT #2560 (Alf, 2026-11-25, "Need simultaneous conduction"): a current is balanced only by transformer action,
+    // two or more windings carrying current at the same instant, whatever the sign convention their currents are
+    // stored in. A flyback's windings take turns: its secondary current, stored positive (MKF's own fixtures store it
+    // negative), cancelled the primary's in the mean of i_p - i_s/n, and its DC (the stored energy) was dropped.
+    const auto& conducting = conduction.conducting;
+    const size_t gridPoints = conducting[0].size();
+    for (size_t pointIndex = 0; pointIndex < gridPoints; ++pointIndex) {
+        size_t numberConducting = 0;
+        for (const auto& windingConducting : conducting) {
+            if (windingConducting[pointIndex] && ++numberConducting >= 2) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool Inputs::include_dc_offset_into_magnetizing_current(const OperatingPoint& operatingPoint, const std::vector<double>& turnsRatios) {
     // Determine if this is truly a single-winding component (inductor) by checking both
     // the turns ratios and the actual number of excitations in the operating point
@@ -638,7 +656,8 @@ bool Inputs::include_dc_offset_into_magnetizing_current(const OperatingPoint& op
     return windings_alternate(conduction.value());
 }
 
-double Inputs::calculate_magnetizing_current_dc_anchor(const OperatingPoint& operatingPoint, size_t windingIndex, Waveform voltageSampledWaveform, double magnetizingInductance) {
+double Inputs::calculate_magnetizing_current_dc_anchor(const OperatingPoint& operatingPoint, size_t windingIndex, Waveform voltageSampledWaveform, double magnetizingInductance,
+                                                       const std::vector<double>& turnsRatios, std::optional<std::vector<IsolationSide>> isolationSides) {
     // The DC of winding windingIndex's magnetizing current, from the currents (ABT #907, #1467).
     // Faraday gives the magnetizing current's shape, i_F(t) = (1/L) int v dt with zero mean; the DC
     // is where the currents say what the magnetizing MMF is: at the instants where this winding
@@ -652,6 +671,8 @@ double Inputs::calculate_magnetizing_current_dc_anchor(const OperatingPoint& ope
     //    and anchors nothing. The largest current of the magnetizing-only instants (the start of
     //    the forward's reset) anchors instead, at the same instant of i_F.
     //  - It never carries the magnetizing MMF alone (a forward's secondary): no DC.
+    //  - The voltage is volt-second balanced and the net ampere-turns average zero (an LLC, a DAB, a bridge): no DC
+    //    (ABT #2560), before any of the above.
     const auto excitations = operatingPoint.get_excitations_per_winding();
     if (windingIndex >= excitations.size()) {
         throw InvalidInputException(ErrorCode::INVALID_INPUT, "calculate_magnetizing_current_dc_anchor: winding " + std::to_string(windingIndex) +
@@ -667,11 +688,82 @@ double Inputs::calculate_magnetizing_current_dc_anchor(const OperatingPoint& ope
     }
     // Every winding has a current here, or calculate_winding_conduction throws (ABT #1814).
     auto conduction = calculate_winding_conduction(operatingPoint).value();
-    return calculate_magnetizing_current_dc_anchor(excitation, conduction, windingIndex, voltageSampledWaveform, magnetizingInductance);
+    return calculate_magnetizing_current_dc_anchor(excitation, conduction, windingIndex, voltageSampledWaveform, magnetizingInductance, turnsRatios,
+                                                   resolve_winding_isolation_sides(isolationSides, excitations.size()));
+}
+
+std::vector<IsolationSide> Inputs::resolve_winding_isolation_sides(std::optional<std::vector<IsolationSide>> isolationSides, size_t numberWindings) {
+    std::vector<IsolationSide> windingIsolationSides;
+    if (isolationSides) {
+        windingIsolationSides = isolationSides.value();
+    }
+    for (size_t windingIndex = windingIsolationSides.size(); windingIndex < numberWindings; ++windingIndex) {
+        windingIsolationSides.push_back(get_isolation_side_from_index(windingIndex));
+    }
+    return windingIsolationSides;
+}
+
+bool Inputs::is_ampere_turn_current_balanced(const WindingConduction& conduction, const std::vector<double>& turnsRatios,
+                                             const std::vector<IsolationSide>& isolationSides) {
+    // ABT #2560 (Alf, 2026-11-24): "no winding carries a real DC" is the windings' net ampere-turns averaging zero.
+    // They are summed as calculate_ampere_turn_current sums them, on the conduction grid the anchor reads (every
+    // winding's current resampled onto one uniform grid over the period, so the mean is the samples' mean):
+    // i_net(t) = sum_k c_k (N_k/N_0) i_k(t), c_k = +1 for a primary-side winding and -1 for any other (a
+    // secondary-side current is stored leaving its dot: a forward's secondary is positive while its primary is, a
+    // flyback's negative while it returns the flux). An LLC's centre-tapped halves carry +3.13 A and -3.13 A each
+    // and cancel; a flyback's or a forward's net is its magnetizing current, whose mean is its DC.
+    // The tolerance is the conduction classifier's: a current within negligibleCurrentFraction (1 %) of its peak is
+    // one MKF reads as no current, and a net DC within 1 % of the net current's peak is read as no DC. On the test
+    // fixtures (2048 points) the two classes lie four orders of magnitude on either side of it: the ABT #2550 LLC
+    // 0.00009 %, the ABT #1469 DAB 0.0001 %, LLC_trafo_first 0 %; the forwards 40-44 %, the flybacks 32-84 %.
+    const size_t numberWindings = conduction.currents.size();
+    if (isolationSides.size() != numberWindings) {
+        throw InvalidInputException(ErrorCode::INVALID_INPUT, "is_ampere_turn_current_balanced: " + std::to_string(isolationSides.size()) +
+                                    " isolation sides for " + std::to_string(numberWindings) + " windings; the sign of each winding's ampere-turns depends on its side");
+    }
+    if (turnsRatios.empty() && numberWindings > 1) {
+        throw InvalidInputException(ErrorCode::MISSING_DATA, "is_ampere_turn_current_balanced: no turns ratios for " + std::to_string(numberWindings) +
+                                    " windings; the net ampere-turns need every winding's turns (from the coil, or the design requirements' turnsRatios)");
+    }
+    if (turnsRatios.size() + 1 != numberWindings) {
+        throw InvalidInputException(ErrorCode::INVALID_INPUT, "is_ampere_turn_current_balanced: " + std::to_string(turnsRatios.size()) + " turns ratios for " +
+                                    std::to_string(numberWindings) + " windings (one per winding after the first); the net ampere-turns need every winding's turns");
+    }
+    const size_t gridPoints = conduction.currents[0].size();
+    std::vector<double> net(gridPoints, 0.0);
+    for (size_t windingIndex = 0; windingIndex < numberWindings; ++windingIndex) {
+        double turnsAgainstFirst = 1;
+        if (windingIndex > 0) {
+            const double turnsRatio = turnsRatios[windingIndex - 1];
+            if (!(turnsRatio > 0) || !std::isfinite(turnsRatio)) {
+                throw InvalidInputException(ErrorCode::INVALID_INPUT, "is_ampere_turn_current_balanced: turns ratio " + std::to_string(turnsRatio) +
+                                            " of winding " + std::to_string(windingIndex) + " is not a positive number");
+            }
+            turnsAgainstFirst = 1.0 / turnsRatio;
+        }
+        const double scale = (isolationSides[windingIndex] == IsolationSide::PRIMARY ? 1.0 : -1.0) * turnsAgainstFirst;
+        const auto& current = conduction.currents[windingIndex];
+        if (current.size() != gridPoints) {
+            throw InvalidInputException(ErrorCode::INVALID_INPUT, "is_ampere_turn_current_balanced: winding " + std::to_string(windingIndex) + " has " +
+                                        std::to_string(current.size()) + " grid points, winding 0 " + std::to_string(gridPoints));
+        }
+        for (size_t pointIndex = 0; pointIndex < gridPoints; ++pointIndex) {
+            net[pointIndex] += scale * current[pointIndex];
+        }
+    }
+    double mean = 0;
+    double peak = 0;
+    for (auto value : net) {
+        mean += value;
+        peak = std::max(peak, std::fabs(value));
+    }
+    mean /= gridPoints;
+    return std::fabs(mean) <= negligibleCurrentFraction * peak;
 }
 
 double Inputs::calculate_magnetizing_current_dc_anchor(OperatingPointExcitation excitation, const WindingConduction& conduction, size_t windingIndex,
                                                        Waveform voltageSampledWaveform, double magnetizingInductance,
+                                                       const std::vector<double>& turnsRatios, const std::vector<IsolationSide>& isolationSides,
                                                        std::optional<double>* peakAnchorCurrent) {
     if (!mas_access::current_ref(excitation)) {
         throw InvalidInputException(ErrorCode::MISSING_DATA, "calculate_magnetizing_current_dc_anchor: winding " + std::to_string(windingIndex) +
@@ -682,6 +774,23 @@ double Inputs::calculate_magnetizing_current_dc_anchor(OperatingPointExcitation 
                                     " of a conduction map with " + std::to_string(conduction.currents.size()) + " windings");
     }
     const auto& current = conduction.currents[windingIndex];
+
+    // ABT #2560 (Alf, 2026-11-24): no DC for a balanced bipolar current. A voltage that is volt-second balanced
+    // (within the limit every magnetizing current is held to, describe_volt_second_imbalance) and windings whose net
+    // ampere-turns average zero (is_ampere_turn_current_balanced): nothing in the circuit holds a DC on the core, which
+    // sits at H_dc = 0. Anchoring such a current where the primary carries the magnetizing MMF alone (an LLC between
+    // its secondaries' conduction) read the converter's magnetizing current at ITS L_m against Faraday's at this
+    // core's: a DC of (1 - L_conv/L) i(t*), which depends on L. On a material whose permeability rises with a few A/m
+    // (E 19/8/5 DMR25, 287 uH) the DC solve then had two roots and L(gap) stepped (ABT #2550), and at other gaps it
+    // settled on the saturated mu_r = 1 state, 0.83 uH, for a transformer with no DC at all.
+    // A flyback, a forward with its reset, and anything whose currents carry a real DC keep the anchors below.
+    // Only windings that conduct together balance each other (windings_conduct_together, Alf 2026-11-25); it is
+    // checked before the ampere-turns, so a flyback needs no turns ratios here.
+    if (!describe_volt_second_imbalance(voltageSampledWaveform, "Excitation '" + excitation.get_name().value_or("unnamed") + "'") &&
+        windings_conduct_together(conduction) &&
+        is_ampere_turn_current_balanced(conduction, turnsRatios, isolationSides)) {
+        return 0;
+    }
 
     // Instants where no winding conducts and the winding voltage is zero (a forward's dead time
     // after its reset, a DCM flyback's dead time): every winding's ampere-turns are zero, so by
@@ -1104,7 +1213,7 @@ SignalDescriptor Inputs::get_multiport_inductor_magnetizing_current(const Operat
     if (is_multiport_inductor_magnetizing_current_from_voltage(excitation)) {
         // The windings conduct alternately: the flux comes from the primary voltage (Faraday),
         // anchored where the primary carries the whole magnetizing MMF alone.
-        magnetizingCurrent = calculate_magnetizing_current(operatingPoint, 0, magnetizingInductance, turnsRatios, false, std::nullopt, peakAnchorCurrent);
+        magnetizingCurrent = calculate_magnetizing_current(operatingPoint, 0, magnetizingInductance, turnsRatios, false, std::nullopt, peakAnchorCurrent, isolationSides);
     }
     else {
         // No primary voltage on a flyback, or every winding on one isolation side: the ampere-turn
@@ -2108,6 +2217,10 @@ Harmonics Inputs::calculate_harmonics_data(const Waveform& waveform, const Wavef
     return calculate_harmonics_data(waveform.get_time() ? waveform : sampledWaveform, frequency);
 }
 
+double Inputs::calculate_harmonics_rms(const Harmonics& harmonics, double minimumFrequency, std::optional<double> harmonicAmplitudeThreshold) {
+    return WaveformProcessor::calculate_harmonics_rms(harmonics, minimumFrequency, harmonicAmplitudeThreshold);
+}
+
 OperatingPointExcitation Inputs::prune_harmonics(OperatingPointExcitation excitation, double windingLossesHarmonicAmplitudeThreshold, std::optional<size_t> mainHarmonicIndex) {
     if (mas_access::current_ref(excitation)) {
         excitation.set_current(prune_harmonics(excitation.get_current().value(), windingLossesHarmonicAmplitudeThreshold, mainHarmonicIndex));
@@ -2804,7 +2917,8 @@ SignalDescriptor Inputs::calculate_magnetizing_current(const OperatingPoint& ope
                                                        const std::vector<double>& turnsRatios,
                                                        bool compress,
                                                        std::optional<Waveform> voltageSampledWaveform,
-                                                       std::optional<double>* peakAnchorCurrent) {
+                                                       std::optional<double>* peakAnchorCurrent,
+                                                       std::optional<std::vector<IsolationSide>> isolationSides) {
     // The one decision for a winding's magnetizing current (ABT #1467): Faraday on the winding's
     // voltage, plus the DC the currents give. process_operating_point, the core adviser's
     // pre-processing and the autocomplete paths all come through here, so they cannot drift apart.
@@ -2845,7 +2959,12 @@ SignalDescriptor Inputs::calculate_magnetizing_current(const OperatingPoint& ope
         // operating point, no DC from the currents. Some with and some without: throws (ABT #1814).
         auto conduction = calculate_winding_conduction(operatingPoint);
         if (conduction && windings_alternate(conduction.value())) {
-            dcCurrent = calculate_magnetizing_current_dc_anchor(excitation, conduction.value(), windingIndex, voltageSampledWaveform.value(), magnetizingInductance, peakAnchorCurrent);
+            // The windings' turns sign and scale their net ampere-turns (ABT #2560). They are read only when the balance
+            // test is reached (windings that conduct together on a volt-second balanced voltage), so a flyback needs
+            // none; a caller with a coil lacking windings (the core adviser's one-winding stand-in) passes the design
+            // requirements' turns ratios (Alf, 2026-11-25), and with none the test throws MISSING_DATA.
+            dcCurrent = calculate_magnetizing_current_dc_anchor(excitation, conduction.value(), windingIndex, voltageSampledWaveform.value(), magnetizingInductance,
+                                                                turnsRatios, resolve_winding_isolation_sides(isolationSides, excitations.size()), peakAnchorCurrent);
         }
     }
     return integrate_magnetizing_current(excitation, voltageSampledWaveform.value(), magnetizingInductance, compress, dcCurrent);
@@ -2964,14 +3083,13 @@ SignalDescriptor Inputs::integrate_magnetizing_current(OperatingPointExcitation&
         calculate_harmonics_data(sampledMagnetizingCurrentWaveform, sampledMagnetizingCurrentWaveform, excitation.get_frequency()));
     {
         auto processedData = calculate_processed_data(magnetizingCurrentExcitation, sampledMagnetizingCurrentWaveform);
-        // The 'offset' field represents the AC mean of the magnetizing current (DC bias is captured in harmonics[0]).
-        // We need to calculate the actual midpoint of the waveform (not rely on label-based offset which may return 0).
-        // After subtracting dcCurrent, the result should be the offset of the underlying AC component.
-        double waveformMidpoint = (*max_element(sampledMagnetizingCurrentWaveform.get_data().begin(), 
-                                                 sampledMagnetizingCurrentWaveform.get_data().end()) +
-                                   *min_element(sampledMagnetizingCurrentWaveform.get_data().begin(), 
-                                                 sampledMagnetizingCurrentWaveform.get_data().end())) / 2;
-        processedData.set_offset(waveformMidpoint - dcCurrent);
+        // The offset is the magnetizing current's time-weighted mean, its DC included (ABT #2718), whatever
+        // label its shape is guessed as. It was the midpoint less dcCurrent, the centre of the AC part, which
+        // the readers that take the offset as the DC current (the moulded core's bias) read as about 0.
+        if (!processedData.get_average()) {
+            throw CalculationException(ErrorCode::CALCULATION_INVALID_RESULT, "The magnetizing current's processed data has no average to take its offset from");
+        }
+        processedData.set_offset(processedData.get_average().value());
         magnetizingCurrentExcitation.set_processed(processedData);
     }
 
@@ -3179,14 +3297,8 @@ OperatingPoint Inputs::process_operating_point(OperatingPoint operatingPoint, do
             && can_be_differential_mode_choke(operatingPoint, isDmcTopology);
         // The windings' isolation sides decide whether identical currents add (one side: a
         // common-mode choke) or cancel (a transformer). Undeclared, MKF's index convention applies.
-        std::vector<IsolationSide> windingIsolationSides;
         // (Fewer declared than windings: the rest by index, as get_isolation_sides_used extends them.)
-        if (isolationSides) {
-            windingIsolationSides = isolationSides.value();
-        }
-        for (size_t windingIndex = windingIsolationSides.size(); windingIndex < operatingPoint.get_excitations_per_winding().size(); ++windingIndex) {
-            windingIsolationSides.push_back(get_isolation_side_from_index(windingIndex));
-        }
+        std::vector<IsolationSide> windingIsolationSides = resolve_winding_isolation_sides(isolationSides, operatingPoint.get_excitations_per_winding().size());
         bool isCmcOperatingPoint = !primaryHasMagnetizingCurrent
             && !isDmcOperatingPoint
             && can_be_common_mode_choke(operatingPoint, windingIsolationSides);
@@ -3215,7 +3327,8 @@ OperatingPoint Inputs::process_operating_point(OperatingPoint operatingPoint, do
                     if (windingIndex < voltageSampledWaveforms.size()) {
                         waveform = voltageSampledWaveforms[windingIndex];
                     }
-                    excitation.set_magnetizing_current(calculate_magnetizing_current(operatingPoint, windingIndex, magnetizingInductance, turnsRatios, false, waveform));
+                    excitation.set_magnetizing_current(calculate_magnetizing_current(operatingPoint, windingIndex, magnetizingInductance, turnsRatios, false, waveform,
+                                                                                     nullptr, windingIsolationSides));
                 }
                 processedExcitationsPerWinding[windingIndex] = excitation;
             }
@@ -4333,6 +4446,106 @@ std::optional<std::vector<size_t>> Inputs::find_switching_cycle_valleys(const st
     return valleys;
 }
 
+std::vector<size_t> Inputs::regularize_switching_cycle_valleys(const std::vector<double>& time, const std::vector<double>& data, std::vector<size_t> valleys) {
+    if (data.size() != time.size() || valleys.size() < 3 || valleys.back() >= data.size()) {
+        throw InvalidInputException(ErrorCode::INVALID_INPUT,
+            "Switching cycles: the record has " + std::to_string(data.size()) + " samples, " + std::to_string(time.size()) +
+            " time points and " + std::to_string(valleys.size()) + " valleys; at least 3 valleys inside the record are needed");
+    }
+    const size_t numberCycles = valleys.size() - 1;
+    std::vector<double> durations(numberCycles);
+    for (size_t cycleIndex = 0; cycleIndex < numberCycles; ++cycleIndex) {
+        durations[cycleIndex] = time[valleys[cycleIndex + 1]] - time[valleys[cycleIndex]];
+    }
+    // Each cycle's yardstick is the median duration of the found cycles around it (up to switchingCycleYardstickHalfWidth on
+    // each side, itself excluded), taken once from the cycles as found. A yardstick of the cycles as they are being merged
+    // grows with every merge and merges the record away: on the drives AFE record (2048 samples, 12-13 per cycle) the
+    // 12-sample neighbour of the 37-sample cycle read 24.5 samples as its neighbours' mean, merged, and the merging went on
+    // through 51 cycles (157 -> 108). The median of the neighbourhood ignores the record's few broken cycles and follows a
+    // variable-frequency record (CRM), whose cycles change smoothly.
+    constexpr size_t switchingCycleYardstickHalfWidth = 4;
+    std::vector<double> yardsticks(numberCycles);
+    for (size_t cycleIndex = 0; cycleIndex < numberCycles; ++cycleIndex) {
+        std::vector<double> around;
+        size_t first = cycleIndex > switchingCycleYardstickHalfWidth ? cycleIndex - switchingCycleYardstickHalfWidth : 0;
+        size_t last = std::min(numberCycles - 1, cycleIndex + switchingCycleYardstickHalfWidth);
+        for (size_t other = first; other <= last; ++other) {
+            if (other != cycleIndex) {
+                around.push_back(durations[other]);
+            }
+        }
+        std::sort(around.begin(), around.end());
+        size_t middle = around.size() / 2;
+        yardsticks[cycleIndex] = around.size() % 2 == 1 ? around[middle] : (around[middle - 1] + around[middle]) / 2;
+    }
+    // The smaller of the fall into valley `valleyIndex` (from the highest sample since the previous valley, or the
+    // record's start) and the rise out of it (to the highest sample before the next valley, or the record's end).
+    auto prominence = [&](size_t valleyIndex) {
+        size_t before = valleyIndex > 0 ? valleys[valleyIndex - 1] : 0;
+        size_t after = valleyIndex + 1 < valleys.size() ? valleys[valleyIndex + 1] : data.size() - 1;
+        double peakBefore = *std::max_element(data.begin() + static_cast<std::ptrdiff_t>(before), data.begin() + static_cast<std::ptrdiff_t>(valleys[valleyIndex]) + 1);
+        double peakAfter = *std::max_element(data.begin() + static_cast<std::ptrdiff_t>(valleys[valleyIndex]), data.begin() + static_cast<std::ptrdiff_t>(after) + 1);
+        return std::min(peakBefore, peakAfter) - data[valleys[valleyIndex]];
+    };
+
+    // (b) A cycle shorter than half its yardstick loses the less prominent of its two valleys (one pass over the cycles as
+    // found; the merged cycle keeps the yardstick of the cycle it starts with).
+    std::vector<bool> dropped(valleys.size(), false);
+    for (size_t cycleIndex = 0; cycleIndex < numberCycles; ++cycleIndex) {
+        if (durations[cycleIndex] < 0.5 * yardsticks[cycleIndex] && !dropped[cycleIndex] && !dropped[cycleIndex + 1]) {
+            dropped[prominence(cycleIndex) < prominence(cycleIndex + 1) ? cycleIndex : cycleIndex + 1] = true;
+        }
+    }
+    std::vector<size_t> kept;
+    std::vector<double> keptYardsticks;
+    for (size_t valleyIndex = 0; valleyIndex < valleys.size(); ++valleyIndex) {
+        if (!dropped[valleyIndex]) {
+            kept.push_back(valleys[valleyIndex]);
+            if (valleyIndex < numberCycles) {
+                keptYardsticks.push_back(yardsticks[valleyIndex]);
+            }
+        }
+    }
+    if (kept.size() < 3) {
+        throw CalculationException(ErrorCode::CALCULATION_INVALID_RESULT,
+            "Switching cycles: merging the cycles far shorter than their neighbours left " + std::to_string(kept.size()) + " valleys");
+    }
+    // A dropped first valley leaves the record's first kept cycle with no yardstick of its own: it takes the next one's.
+    while (keptYardsticks.size() < kept.size() - 1) {
+        keptYardsticks.insert(keptYardsticks.begin(), keptYardsticks.front());
+    }
+    while (keptYardsticks.size() > kept.size() - 1) {
+        keptYardsticks.pop_back();
+    }
+
+    // (a) A cycle k = round(duration / yardstick) >= 2 times as long: cut at the samples nearest to equal times.
+    std::vector<size_t> regularized{kept.front()};
+    for (size_t cycleIndex = 0; cycleIndex + 1 < kept.size(); ++cycleIndex) {
+        double startTime = time[kept[cycleIndex]];
+        double cycleDuration = time[kept[cycleIndex + 1]] - startTime;
+        double periods = std::round(cycleDuration / keptYardsticks[cycleIndex]);
+        if (periods >= 2) {
+            for (double part = 1; part < periods; part += 1) {
+                double target = startTime + cycleDuration * part / periods;
+                auto upper = std::lower_bound(time.begin() + static_cast<std::ptrdiff_t>(kept[cycleIndex]),
+                                              time.begin() + static_cast<std::ptrdiff_t>(kept[cycleIndex + 1]), target);
+                size_t nearest = static_cast<size_t>(upper - time.begin());
+                if (nearest > 0 && target - time[nearest - 1] < time[nearest] - target) {
+                    nearest -= 1;
+                }
+                if (!(nearest > regularized.back()) || !(nearest < kept[cycleIndex + 1])) {
+                    throw CalculationException(ErrorCode::CALCULATION_INVALID_RESULT,
+                        "Switching cycles: cycle " + std::to_string(cycleIndex) + " spans " + std::to_string(periods) +
+                        " of its neighbours' periods but has too few samples (" + std::to_string(kept[cycleIndex + 1] - kept[cycleIndex]) + ") to be cut into them");
+                }
+                regularized.push_back(nearest);
+            }
+        }
+        regularized.push_back(kept[cycleIndex + 1]);
+    }
+    return regularized;
+}
+
 // The envelope at each switching cycle: the record's time average over the cycles centred on it,
 // 2h + 1 of them with h = (number of cycles) / 128 (fewer at the record's edges, keeping the window
 // centred). The record's valleys are samples, not the flux's true valleys, so one cycle's span differs
@@ -4403,6 +4616,10 @@ double Inputs::get_switching_frequency(const OperatingPointExcitation& excitatio
     if (!valleys) {
         return frequency;
     }
+    // One switching period per cycle, as the core-loss split reads them (regularize_switching_cycle_valleys, ABT #2522,
+    // Alf 2026-11-27). Each regularized cycle then rounds to one median period below; the rounding stays for a cycle
+    // whose neighbours' mean (the regularization's yardstick) differs from the record's median.
+    valleys = regularize_switching_cycle_valleys(time, waveform.get_data(), valleys.value());
     // The record's switching rate is its number of cycles over their span. A cycle in which the line
     // outran the ripple, so that it shows no valley, appears as one cycle twice the usual length: each
     // cycle counts as its length in typical cycles (the median one), rounded. A periodic record switches
@@ -4876,6 +5093,18 @@ std::optional<MAS::Topology> magnetizing_model_topology(const Inputs& inputs) {
         return MAS::Topology::DIFFERENTIAL_MODE_CHOKE;
     }
     return std::nullopt;
+}
+
+std::optional<std::vector<double>> magnetizing_model_turns_ratios(const Inputs& inputs) {
+    const auto& required = inputs.get_design_requirements().get_turns_ratios();
+    if (required.empty()) {
+        return std::nullopt;
+    }
+    std::vector<double> turnsRatios;
+    for (const auto& turnsRatio : required) {
+        turnsRatios.push_back(resolve_dimensional_values(turnsRatio));
+    }
+    return turnsRatios;
 }
 
 } // namespace OpenMagnetics

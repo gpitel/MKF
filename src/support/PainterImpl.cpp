@@ -513,9 +513,20 @@ void Painter::paint_rectangular_wire(double xCoordinate, double yCoordinate, Wir
 // too: a printed trace is a spiral on its board, and its -x crossing is not its +x one reflected;
 // MKF's turn data gives only the +x one. A section in a window of a LATERAL column wraps that
 // column, not the main one, and is left out (its turns state their second crossing themselves).
+// ABT #2747: painterWholeSection with ideal winding (real winding already draws what it draws): what the +x half shows
+// beyond the turns, circles and layers (connection bands, copper outside the window) is reflected to -x too. Not for a
+// planar coil, whose -x crossing is not its +x one reflected.
+bool Painter::mirrorIdealWholeSection(Coil coil) {
+    return settings.get_painter_whole_section() && !settings.get_coil_use_real_winding_geometry() && !coil.is_planar();
+}
+
+bool Painter::draws_whole_section() {
+    return settings.get_coil_use_real_winding_geometry() || settings.get_painter_whole_section();
+}
+
 std::set<std::string> Painter::sections_wound_round_the_main_column(Magnetic& magnetic) {
     std::set<std::string> names;
-    if (!settings.get_coil_use_real_winding_geometry()) {
+    if (!draws_whole_section()) {
         return names;
     }
     auto& coil = magnetic.get_mutable_coil();
@@ -547,6 +558,50 @@ std::set<std::string> Painter::sections_wound_round_the_main_column(Magnetic& ma
         }
     }
     return names;
+}
+
+std::map<size_t, std::vector<double>> Painter::far_crossings_round_the_main_column(Coil& coil, const std::set<std::string>& mainColumnSections) {
+    std::map<size_t, std::vector<double>> farCrossingByTurn;
+    if (mainColumnSections.empty()) {
+        return farCrossingByTurn;
+    }
+    if (!coil.get_turns_description()) {
+        throw CoilNotProcessedException("Painter: the whole-section view needs the turns");
+    }
+    const auto turns = coil.get_turns_description().value();
+    // ABT #2257 (Alf, 2026-11-04): under real winding the far crossings are the conductor's REVOLUTIONS half way round,
+    // from MKF's own turn geometry, keyed by the station each revolution leaves.
+    std::map<size_t, std::vector<double>> revolutionByStation;
+    const bool realWinding = settings.get_coil_use_real_winding_geometry();
+    if (realWinding) {
+        for (const auto& revolution : coil.get_revolutions_at_half_path()) {
+            revolutionByStation[revolution.fromTurn] = revolution.coordinates;
+        }
+    }
+    for (size_t turnIndex = 0; turnIndex < turns.size(); ++turnIndex) {
+        const auto& turn = turns[turnIndex];
+        // A turn that states its second crossing itself (additionalCoordinates) is drawn from it.
+        if (turn.get_additional_coordinates()) {
+            continue;
+        }
+        if (!turn.get_section()) {
+            throw CoilNotProcessedException("Painter: turn '" + turn.get_name() + "' names no section, so the whole-section view cannot tell which column it wraps");
+        }
+        if (!mainColumnSections.contains(turn.get_section().value())) {
+            continue;
+        }
+        if (realWinding) {
+            const auto revolution = revolutionByStation.find(turnIndex);
+            if (revolution != revolutionByStation.end()) {
+                farCrossingByTurn[turnIndex] = {-revolution->second[0], revolution->second[1]};
+            }
+        }
+        else {
+            // ABT #2747: an ideal turn is a ring about the main column (axis x = 0): it crosses -x at its own height.
+            farCrossingByTurn[turnIndex] = {-turn.get_coordinates()[0], turn.get_coordinates()[1]};
+        }
+    }
+    return farCrossingByTurn;
 }
 
 bool Painter::wraps_the_main_column(const std::set<std::string>& mainColumnSections, const std::optional<std::string>& section,
@@ -655,6 +710,10 @@ void Painter::paint_coil_connections(Magnetic magnetic) {
         if (space.plane == RoutePlane::FRONT_YZ) {
             continue;
         }
+        // ABT #2879: a toroid's Z return lies on the top face, over the turns: drawn below as its arc.
+        if (space.plane == RoutePlane::TOROID_TOP_FACE) {
+            continue;
+        }
         if (space.isTerminal && terminalLeadsHaveNoRoute) {
             continue;
         }
@@ -670,6 +729,55 @@ void Painter::paint_coil_connections(Magnetic magnetic) {
         // paint_rectangle rotates around center*_scale while scale_points flips y (y -> -y*_scale), so
         // the rotation pivot's y must be negated to match the drawn polygon's centre.
         paint_rectangle(space.coordinates[0], space.coordinates[1], space.dimensions[0], space.dimensions[1], cssClassName, shapes, space.rotation, {space.coordinates[0], -space.coordinates[1]}, label);
+        // ABT #2747: ideal winding drawn whole: the band is a ring round the main column too, so its -x half is the +x one
+        // reflected about x = 0 (same class, so the same colour; rotation and pivot mirror with it).
+        if (mirrorIdealWholeSection(coil)) {
+            paint_rectangle(-space.coordinates[0], space.coordinates[1], space.dimensions[0], space.dimensions[1], cssClassName, shapes, -space.rotation, {-space.coordinates[0], -space.coordinates[1]}, label);
+        }
+    }
+    // ABT #2879: a toroid's Z return, seen from +Z: the riser's step out to its lane and the arc at the lane radius, as a
+    // stroke one wire OD wide over the turns, then the wrap's bottom-face path to the next ring's first turn, dashed (it
+    // lies under the core). The title gives the numbers MKF laid it with.
+    if (std::any_of(reservedSpaces.begin(), reservedSpaces.end(),
+                    [](const auto& space) { return space.plane == RoutePlane::TOROID_TOP_FACE; })) {
+        for (const auto& route : coil.get_connection_layout().routes) {
+            if (!route.toroidalReturn) {
+                continue;
+            }
+            const auto& arc = route.toroidalReturn.value();
+            const size_t landingPoints = arc.landingWaypoints.size();
+            if (route.waypoints.size() < landingPoints + 2) {
+                throw InvalidInputException(ErrorCode::INVALID_INPUT,
+                    "Painter: the toroidal Z return from '" + route.fromTurn + "' carries no arc waypoints");
+            }
+            auto top = shapes->add_child<SVG::Path>();
+            for (size_t k = 1; k + landingPoints < route.waypoints.size(); ++k) {
+                top->line_to(route.waypoints[k][0] * _scale, -route.waypoints[k][1] * _scale);
+            }
+            top->set_attr("stroke", "#1E88E5");
+            top->set_attr("stroke-width", arc.wireOuterDiameter * _scale);
+            top->set_attr("fill", "none");
+            top->set_attr("opacity", 0.6);
+            top->set_attr("stroke-linecap", "round");
+            std::ostringstream title;
+            title << std::fixed << std::setprecision(3) << route.winding << " parallel " << route.parallel
+                  << " Z return (top face) from '" << route.fromTurn << "' to '" << route.toTurn << "': lane "
+                  << arc.laneIndex << " at r = " << arc.laneRadius * 1e3 << " mm, " << arc.laneHeight * 1e3
+                  << " mm over the top face, from " << arc.startAzimuth * 180 / std::numbers::pi << " deg to "
+                  << arc.dropAzimuth * 180 / std::numbers::pi << " deg (sweep " << arc.sweep * 180 / std::numbers::pi << " deg)";
+            top->add_child<SVG::Title>(escape_xml(title.str()));
+            auto bottom = shapes->add_child<SVG::Path>();
+            for (size_t k = route.waypoints.size() - landingPoints; k < route.waypoints.size(); ++k) {
+                bottom->line_to(route.waypoints[k][0] * _scale, -route.waypoints[k][1] * _scale);
+            }
+            bottom->set_attr("stroke", "#1E88E5");
+            bottom->set_attr("stroke-width", arc.wireOuterDiameter * _scale);
+            bottom->set_attr("fill", "none");
+            bottom->set_attr("opacity", 0.4);
+            bottom->set_attr("stroke-dasharray", "4,3");
+            bottom->add_child<SVG::Title>(escape_xml(route.winding + " parallel " + std::to_string(route.parallel) +
+                                                     " Z return wrap, bottom face, to '" + route.toTurn + "'"));
+        }
     }
     // Spec section 15 (Alf, 2026-10-26: "The sleeve goes only until the winding layers start"): a
     // sleeved terminal lead's sleeve is drawn, as an outline of its outer diameter, only over the
@@ -904,15 +1012,8 @@ void Painter::paint_two_piece_set_coil_turns(Magnetic magnetic, bool skipMarginA
 
     auto turns = coil.get_turns_description().value();
     const auto mainColumnSections = sections_wound_round_the_main_column(magnetic);
-    // ABT #2257 (Alf, 2026-11-04): the far crossings, drawn at -x, are the conductor's REVOLUTIONS
-    // half way round, from MKF's own turn geometry (Coil::get_revolutions_at_half_path), keyed by the
-    // station each revolution leaves.
-    std::map<size_t, std::vector<double>> farCrossingByStation;
-    if (!mainColumnSections.empty()) {
-        for (const auto& revolution : coil.get_revolutions_at_half_path()) {
-            farCrossingByStation[revolution.fromTurn] = revolution.coordinates;
-        }
-    }
+    // The far crossings, drawn at -x (far_crossings_round_the_main_column).
+    const auto farCrossingByTurn = far_crossings_round_the_main_column(coil, mainColumnSections);
 
     auto shapes = _root.add_child<SVG::Group>();
 
@@ -1004,14 +1105,10 @@ void Painter::paint_two_piece_set_coil_turns(Magnetic magnetic, bool skipMarginA
         // the column (Coil::get_revolutions_at_half_path). The far crossing of a revolution round the
         // main column (axis x = 0) is that point reflected to -x. A turn that already states its second
         // crossing (additionalCoordinates) is drawn from that below instead.
-        if (!turns[i].get_additional_coordinates() && !mainColumnSections.empty()) {
-            if (!turns[i].get_section()) {
-                throw CoilNotProcessedException("Painter: turn '" + turns[i].get_name() + "' names no section, so the whole-magnetic view cannot tell which column it wraps");
-            }
-            const auto farCrossing = farCrossingByStation.find(i);
-            if (mainColumnSections.contains(turns[i].get_section().value()) && farCrossing != farCrossingByStation.end()) {
-                paintTurnAt(-farCrossing->second[0], farCrossing->second[1], turns[i].get_name() + " (far side)");
-            }
+        // ABT #2747: with ideal winding and painterWholeSection, the far crossing is the turn's own reflected about x = 0.
+        const auto farCrossing = farCrossingByTurn.find(i);
+        if (farCrossing != farCrossingByTurn.end()) {
+            paintTurnAt(farCrossing->second[0], farCrossing->second[1], turns[i].get_name() + " (far side)");
         }
 
         // Second cross-section crossing (multi-column winding): a turn intersects the
@@ -1438,8 +1535,8 @@ void Painter::paint_two_piece_set_bobbin(Magnetic magnetic) {
         if (fullMainLegDrawn) {
             addBobbinPolygon(mirrorSideOf(bobbinPoints));
         }
-        else if (settings.get_coil_use_real_winding_geometry()) {
-            // Alf, 2026-10-27: under real winding the whole magnetic is drawn. The bobbin wraps its
+        else if (draws_whole_section()) {
+            // Alf, 2026-10-27: under real winding (ABT #2747: or painterWholeSection) the whole magnetic is drawn. The bobbin wraps its
             // column all round (one column width, wall and column thickness and winding window for
             // the whole former), so its -x half is the same section across the bobbin's own axis.
             addBobbinPolygon(reflectAcross(bobbinPoints, bobbinCoordinates[0]));
@@ -1645,7 +1742,7 @@ void Painter::paint_two_piece_set_core(Core core) {
     const bool wholeCoreDrawn = mirrorLeftHalf || family == MAS::CoreShapeFamily::C || family == MAS::CoreShapeFamily::U ||
                                 family == MAS::CoreShapeFamily::UR || family == MAS::CoreShapeFamily::UT ||
                                 family == MAS::CoreShapeFamily::UI;
-    if (settings.get_coil_use_real_winding_geometry() && !wholeCoreDrawn) {
+    if (draws_whole_section() && !wholeCoreDrawn) {
         if (mainColumn.get_coordinates()[0] != 0) {
             throw InvalidInputException(ErrorCode::INVALID_CORE_DATA,
                 "Painter: the whole-magnetic view draws the -x half about the main column's axis, but the main column sits at x = " +
@@ -1915,6 +2012,7 @@ void Painter::paint_core(Magnetic magnetic) {
         case CoreShapeFamily::ROD:
         case CoreShapeFamily::DRUM_RING:
         case CoreShapeFamily::DRUM_SEMISHIELDED:
+        case CoreShapeFamily::DRUM_PLATE:
         case CoreShapeFamily::MOLDED:
             // Single-solid / piece-and-closer families: no mirrored halves to reconstruct.
             return paint_drum_family_core(core);
@@ -2035,7 +2133,7 @@ void Painter::paint_piece_and_plate_core(Core core) {
 
     // The -x half, as paint_two_piece_set_core does: with per-column winding windows, or under real
     // winding (the whole magnetic), from the lateral column nearest -x. A U piece is already whole.
-    bool drawLeftHalf = !uShaped && (processedDescription.get_winding_windows().size() > 1 || settings.get_coil_use_real_winding_geometry());
+    bool drawLeftHalf = !uShaped && (processedDescription.get_winding_windows().size() > 1 || draws_whole_section());
     if (drawLeftHalf) {
         if (mainColumn.get_coordinates()[0] != 0) {
             throw InvalidInputException(ErrorCode::INVALID_CORE_DATA,
@@ -2067,7 +2165,7 @@ void Painter::paint_drum_family_core(Core core) {
     auto shapes = _root.add_child<SVG::Group>();
     // Alf, 2026-10-27: under real winding the whole magnetic is drawn. These bodies are solids of
     // revolution given by radii (the shape letters), so the -x half is the same radii at -x.
-    const bool wholeBodyDrawn = settings.get_coil_use_real_winding_geometry();
+    const bool wholeBodyDrawn = draws_whole_section();
     auto addRectangle = [&](double innerRadius, double outerRadius, double bottom, double top) {
         std::vector<SVG::Point> points = {
             {innerRadius, bottom}, {outerRadius, bottom}, {outerRadius, top}, {innerRadius, top}};
@@ -2080,7 +2178,46 @@ void Painter::paint_drum_family_core(Core core) {
         }
     };
 
-    if (family == CoreShapeFamily::MOLDED) {
+    // The letters a family must state; a missing one is a data error, never a zero-sized part.
+    auto letter = [&](const std::string& name) {
+        auto it = dimensions.find(name);
+        if (it == dimensions.end()) {
+            throw InvalidInputException(ErrorCode::INVALID_CORE_DATA,
+                "Painter: core shape " + shape.get_name().value_or("") + " has no dimension " + name);
+        }
+        return it->second;
+    };
+
+    if (family == CoreShapeFamily::ROD) {
+        // A cylinder of diameter A and length B, bored through by H when the shape gives one
+        // (the same reading as MKF's rod piece: no H, no bore).
+        double radius = letter("A") / 2;
+        double halfLength = letter("B") / 2;
+        double boreRadius = dimensions.count("H") ? dimensions.at("H") / 2 : 0;
+        addRectangle(boreRadius, radius, -halfLength, halfLength);
+    }
+    else if (family == CoreShapeFamily::DRUM_PLATE) {
+        // A rectangular drum and its lid, not a body of revolution: drawn whole, in the frame its coil is drawn in
+        // (vertical along the post axis, centred on it; x across the drum height B, centred on the post). The post F
+        // sits in the middle of B with the winding window (B - F) / 2 on either side (CorePieceDrumPlate), the two
+        // flanges D thick at the post's ends span all of B, and the lid J closes them on the +x side over its length K
+        // (A when not given).
+        double halfLength = letter("A") / 2;
+        double halfHeight = letter("B") / 2;
+        double postHalfHeight = letter("F") / 2;
+        double flangeThickness = letter("D");
+        double lidThickness = letter("J");
+        double lidHalfLength = dimensions.count("K") && dimensions.at("K") > 0 ? dimensions.at("K") / 2 : halfLength;
+        auto addBox = [&](double left, double right, double bottom, double top) {
+            std::vector<SVG::Point> points = {{left, bottom}, {right, bottom}, {right, top}, {left, top}};
+            shapes->add_child<SVG::Polygon>(scale_points(points, 0, _scale))->set_attr("class", "ferrite");
+        };
+        addBox(-postHalfHeight, postHalfHeight, -halfLength + flangeThickness, halfLength - flangeThickness);
+        addBox(-halfHeight, halfHeight, halfLength - flangeThickness, halfLength);
+        addBox(-halfHeight, halfHeight, -halfLength, -halfLength + flangeThickness);
+        addBox(halfHeight, halfHeight + lidThickness, -lidHalfLength, lidHalfLength);
+    }
+    else if (family == CoreShapeFamily::MOLDED) {
         // Post + two plates + return shell around the (empty-drawn) coil cavity.
         // Pot-core letters: D cavity height, E cavity OD, F post diameter.
         double bodyHalfWidth = dimensions["A"] / 2;
@@ -2307,6 +2444,10 @@ void Painter::paint_magnetic_field(OperatingPoint operatingPoint, Magnetic magne
     // leakage model (calculate_toroidal_magnetic_field), which covers the bore, the ferrite and the
     // outside. An inputField is painted as given, toroid or not.
     ComplexField field = inputField ? inputField.value() : calculate_magnetic_field(operatingPoint, magnetic, harmonicIndex);
+    // ABT #2747: under painterWholeSection (or real winding) the geometry is drawn whole, but the field only where the
+    // field step computes it. On a single-window core that is the +x window: the field step's frame is that window
+    // (CoilMesherCenterModel images every turn there), so it has no H of its own for the -x window, and a reflected
+    // copy of the +x one is not drawn in its place.
 
     // |H| (peak of the harmonic), or log10 |H|. A zero field has log10 = -inf, which is the bottom
     // of the scale (get_color clamps it); it is left out of the percentiles only.
@@ -2358,6 +2499,31 @@ class SvgAnimate : public SVG::Element {
   protected:
     std::string tag() override { return "animate"; }
 };
+
+// An element the SVG library has no class for (defs, clipPath).
+class SvgTaggedElement : public SVG::Element {
+  public:
+    explicit SvgTaggedElement(std::string elementTag) : _elementTag(std::move(elementTag)) {}
+
+  protected:
+    std::string tag() override { return _elementTag; }
+
+  private:
+    std::string _elementTag;
+};
+
+// The clock of the core flux density animation, shared by the B-H loop animation so the two SVGs play in step: the
+// period's samples thinned to at most 64 frames, each held 1/64 of 2 s.
+const size_t coreFluxDensityAnimationMaximumFrames = 64;
+const std::string coreFluxDensityAnimationDuration = "2s";
+std::vector<size_t> core_flux_density_animation_frames(size_t numberSamples) {
+    std::vector<size_t> frames;
+    size_t numberFrames = std::min(numberSamples, coreFluxDensityAnimationMaximumFrames);
+    for (size_t frame = 0; frame < numberFrames; ++frame) {
+        frames.push_back(frame * numberSamples / numberFrames);
+    }
+    return frames;
+}
 }  // namespace
 
 void Painter::paint_core_flux_density(Magnetic magnetic, OperatingPoint operatingPoint, CoreFluxDensityView view, ColorPalette palette, bool showColorBar) {
@@ -2375,12 +2541,7 @@ void Painter::paint_core_flux_density(Magnetic magnetic, OperatingPoint operatin
     // The samples the animation steps through: the whole period, thinned to at most 64 frames.
     std::vector<size_t> frames;
     if (view == CoreFluxDensityView::ANIMATION) {
-        const size_t maximumFrames = 64;
-        size_t numberSamples = result.fluxDensities.size();
-        size_t numberFrames = std::min(numberSamples, maximumFrames);
-        for (size_t frame = 0; frame < numberFrames; ++frame) {
-            frames.push_back(frame * numberSamples / numberFrames);
-        }
+        frames = core_flux_density_animation_frames(result.fluxDensities.size());
     }
     std::vector<double> values(numberCells, 0);
     double largest = 0;
@@ -2430,13 +2591,14 @@ void Painter::paint_core_flux_density(Magnetic magnetic, OperatingPoint operatin
     };
 
     // The Painter draws a symmetric two-piece set from its main column's axis out, and its -x half too when the
-    // winding windows are per column or the real winding is drawn: the map's cells are that +x half, mirrored here.
+    // winding windows are per column or the whole section is drawn (real winding, or painterWholeSection, ABT #2747): the
+    // map's cells are that +x half, mirrored here.
     auto family = core.get_shape_family();
     bool toroid = family == CoreShapeFamily::T;
     const bool drawnWhole = family == CoreShapeFamily::U || family == CoreShapeFamily::UR || family == CoreShapeFamily::UT ||
                             family == CoreShapeFamily::C || family == CoreShapeFamily::UI || family == CoreShapeFamily::DRUM_PLATE;
     bool mirror = !toroid && !drawnWhole &&
-                  (core.get_processed_description()->get_winding_windows().size() > 1 || settings.get_coil_use_real_winding_geometry());
+                  (core.get_processed_description()->get_winding_windows().size() > 1 || draws_whole_section());
 
     auto group = _root.add_child<SVG::Group>();
     auto saturatedGroup = _root.add_child<SVG::Group>();
@@ -2468,7 +2630,7 @@ void Painter::paint_core_flux_density(Magnetic magnetic, OperatingPoint operatin
                     colors += (frame == 0 ? "" : ";") + colorOf(std::abs(result.fluxDensities[frames[frame]][cell]));
                 }
                 auto animate = polygon->add_child<SvgAnimate>();
-                animate->set_attr("attributeName", "fill").set_attr("values", colors).set_attr("dur", "2s")
+                animate->set_attr("attributeName", "fill").set_attr("values", colors).set_attr("dur", coreFluxDensityAnimationDuration)
                     .set_attr("repeatCount", "indefinite").set_attr("calcMode", "discrete");
             }
             if (view == CoreFluxDensityView::PEAK && values[cell] >= result.saturationFluxDensity) {
@@ -2542,6 +2704,625 @@ void Painter::paint_core_flux_density(Magnetic magnetic, OperatingPoint operatin
             addText(barX, barY + barHeight / 2 + barHeight * 0.06, caption, "middle");
         }
     }
+}
+
+namespace {
+// The sample of largest |B|; of the samples at that |B| (a repeated vertex where H steps), the one of largest |H|.
+size_t bh_loop_peak_index(const RoshenDynamicBhLoop& loop) {
+    if (loop.magneticFluxDensity.empty() || loop.magneticFluxDensity.size() != loop.magneticFieldStrength.size() ||
+        loop.magneticFluxDensity.size() != loop.time.size()) {
+        throw CalculationException(ErrorCode::CALCULATION_INVALID_RESULT, "B-H plot: the loop has no samples, or not one H and one time per B");
+    }
+    size_t peak = 0;
+    for (size_t index = 1; index < loop.magneticFluxDensity.size(); ++index) {
+        double magnitude = std::abs(loop.magneticFluxDensity[index]);
+        double peakMagnitude = std::abs(loop.magneticFluxDensity[peak]);
+        if (magnitude > peakMagnitude ||
+            (magnitude == peakMagnitude && std::abs(loop.magneticFieldStrength[index]) > std::abs(loop.magneticFieldStrength[peak]))) {
+            peak = index;
+        }
+    }
+    return peak;
+}
+
+// A value with `significant` significant digits, fixed notation.
+std::string bh_format_significant(double value, int significant) {
+    if (!std::isfinite(value)) {
+        throw CalculationException(ErrorCode::CALCULATION_INVALID_RESULT, "B-H plot: a value to print is not finite");
+    }
+    std::stringstream stream;
+    int decimals = 0;
+    if (value != 0) {
+        decimals = std::max(0, significant - 1 - static_cast<int>(std::floor(std::log10(std::abs(value)))));
+    }
+    stream << std::fixed << std::setprecision(decimals) << value;
+    return stream.str();
+}
+
+// Ticks at 1, 2 or 5 times a power of ten, about eight across [minimum, maximum].
+std::vector<double> nice_ticks(double minimum, double maximum, double& step) {
+    double rawStep = (maximum - minimum) / 8;
+    double magnitude = std::pow(10, std::floor(std::log10(rawStep)));
+    double normalized = rawStep / magnitude;
+    step = (normalized < 1.5 ? 1 : normalized < 3 ? 2 : normalized < 7 ? 5 : 10) * magnitude;
+    std::vector<double> ticks;
+    for (double tick = std::ceil(minimum / step) * step; tick <= maximum + 1e-9 * step; tick += step) {
+        ticks.push_back(std::abs(tick) < 1e-9 * step ? 0.0 : tick);
+    }
+    return ticks;
+}
+
+std::string format_tick(double value, double step) {
+    int decimals = std::max(0, -static_cast<int>(std::floor(std::log10(step) + 1e-9)));
+    std::stringstream stream;
+    stream << std::fixed << std::setprecision(decimals) << value;
+    return stream.str();
+}
+
+std::string format_attribute(double value) {
+    std::stringstream stream;
+    stream << std::setprecision(17) << value;
+    return stream.str();
+}
+
+std::string bh_loop_name(const BhLoopPlotLoop& plotLoop) {
+    switch (plotLoop.source) {
+        case BhLoopSource::CORE:
+            return "Core";
+        case BhLoopSource::CORNER_CELL:
+            return "Corner";
+    }
+    throw InvalidInputException(ErrorCode::INVALID_INPUT, "B-H plot: unknown loop source");
+}
+
+std::string bh_loop_color(BhLoopSource source) {
+    switch (source) {
+        case BhLoopSource::CORE:
+            return "#1f77b4";
+        case BhLoopSource::CORNER_CELL:
+            return "#d62728";
+    }
+    throw InvalidInputException(ErrorCode::INVALID_INPUT, "B-H plot: unknown loop source");
+}
+
+std::string bh_loop_source_attribute(BhLoopSource source) {
+    return std::string(magic_enum::enum_name(source));
+}
+
+// A frame's instant within a periodic signal sampled from start over one period.
+double bh_instant_in_period(double frameTime, double start, double period) {
+    double elapsed = frameTime - start;
+    if (elapsed < 0 || elapsed > period * (1 + 1e-9)) {
+        elapsed -= std::floor(elapsed / period) * period;
+    }
+    return start + elapsed;
+}
+
+// Where a sampled signal is at an instant: the samples' linear interpolation (the last sample past the end). The
+// fraction along the step comes back too, for interpolating anything else sampled at the same times.
+std::pair<size_t, double> bh_sample_position(const std::vector<double>& time, double instant) {
+    size_t upper = std::upper_bound(time.begin(), time.end(), instant) - time.begin();
+    if (upper >= time.size()) {
+        return {time.size() - 1, 0.0};
+    }
+    size_t lower = upper == 0 ? 0 : upper - 1;
+    double fraction = upper == 0 || time[upper] == time[lower] ? 0.0 : (instant - time[lower]) / (time[upper] - time[lower]);
+    return {lower, fraction};
+}
+
+double bh_interpolate(const std::vector<double>& values, std::pair<size_t, double> position) {
+    auto [lower, fraction] = position;
+    if (fraction == 0 || lower + 1 >= values.size()) {
+        return values[lower];
+    }
+    return values[lower] + fraction * (values[lower + 1] - values[lower]);
+}
+}  // namespace
+
+BhLoopPlot Painter::calculate_bh_loop_plot(Magnetic magnetic, OperatingPoint operatingPoint) {
+    auto core = magnetic.get_core();
+    const double temperature = operatingPoint.get_conditions().get_ambient_temperature();
+    // The map, at the operating point's ambient temperature and frequency (calculate_waveform's own).
+    auto waveform = CoreMagneticFluxDensity::calculate_waveform(magnetic, operatingPoint);
+
+    BhLoopPlot plot;
+    auto material = core.resolve_material();
+    plot.materialName = material.get_name();
+    auto shape = core.resolve_shape();
+    if (shape.get_name()) {
+        plot.shapeName = shape.get_name().value();
+    }
+    plot.frequency = waveform.frequency;
+    plot.temperature = temperature;
+    plot.saturationFluxDensity = waveform.saturationFluxDensity;
+    plot.majorLoop = CoreLossesRoshenModel::get_major_bh_loop(material, temperature);
+
+    CoreLossesRoshenModel roshen;
+    BhLoopPlotLoop coreLoop;
+    coreLoop.source = BhLoopSource::CORE;
+    coreLoop.loop = roshen.get_dynamic_bh_loop(magnetic, operatingPoint, temperature);
+    coreLoop.peakIndex = bh_loop_peak_index(coreLoop.loop);
+    plot.loops.push_back(coreLoop);
+
+    // The most loaded (largest peak |B|) cell of each role.
+    auto mostLoadedCell = [&](CoreFluxDensityRegionRole role) {
+        std::optional<size_t> found;
+        for (size_t cell = 0; cell < waveform.cells.size(); ++cell) {
+            if (waveform.cells[cell].role != role || waveform.cells[cell].air) {
+                continue;
+            }
+            if (!found || waveform.peakFluxDensities[cell] > waveform.peakFluxDensities[found.value()]) {
+                found = cell;
+            }
+        }
+        return found;
+    };
+    auto addCellLoop = [&](BhLoopSource source, size_t cell) {
+        BhLoopPlotLoop cellLoop;
+        cellLoop.source = source;
+        cellLoop.cellIndex = cell;
+        cellLoop.region = waveform.cells[cell].region;
+        cellLoop.loop = CoreMagneticFluxDensity::calculate_cell_bh_loop(core, waveform, cell);
+        cellLoop.peakIndex = bh_loop_peak_index(cellLoop.loop);
+        plot.loops.push_back(cellLoop);
+    };
+    // A toroid or a rod has no corner.
+    auto cornerCell = mostLoadedCell(CoreFluxDensityRegionRole::CORNER);
+    if (cornerCell) {
+        addCellLoop(BhLoopSource::CORNER_CELL, cornerCell.value());
+    }
+
+    for (size_t frame : core_flux_density_animation_frames(waveform.fluxDensities.size())) {
+        plot.frameTimes.push_back(waveform.time[frame]);
+    }
+
+    const auto& excitation = operatingPoint.get_excitations_per_winding()[0];
+    if (!excitation.get_current()) {
+        throw InvalidInputException(ErrorCode::MISSING_DATA, "B-H plot: the first winding's excitation has no current");
+    }
+    auto standardized = Inputs::standardize_waveform(excitation.get_current().value(), excitation.get_frequency());
+    if (!standardized.get_waveform() || !standardized.get_waveform()->get_time()) {
+        throw CalculationException(ErrorCode::CALCULATION_INVALID_RESULT, "B-H plot: the first winding's current has no sampled waveform");
+    }
+    plot.currentTime = standardized.get_waveform()->get_time().value();
+    plot.current = standardized.get_waveform()->get_data();
+    if (plot.currentTime.size() != plot.current.size() || plot.current.size() < 2) {
+        throw CalculationException(ErrorCode::CALCULATION_INVALID_RESULT, "B-H plot: the first winding's current waveform has no time for every sample");
+    }
+    plot.currentWindingName = magnetic.get_coil().get_functional_description()[0].get_name();
+    return plot;
+}
+
+void Painter::paint_bh_loop(Magnetic magnetic, OperatingPoint operatingPoint) {
+    paint_bh_loop(calculate_bh_loop_plot(magnetic, operatingPoint));
+}
+
+void Painter::paint_bh_loop(const BhLoopPlot& plot) {
+    paint_bh_loop_graph(plot, false);
+}
+
+void Painter::paint_bh_loop_animation(Magnetic magnetic, OperatingPoint operatingPoint) {
+    paint_bh_loop_animation(calculate_bh_loop_plot(magnetic, operatingPoint));
+}
+
+void Painter::paint_bh_loop_animation(const BhLoopPlot& plot) {
+    paint_bh_loop_graph(plot, true);
+}
+
+void Painter::paint_bh_waveform_animation(Magnetic magnetic, OperatingPoint operatingPoint) {
+    paint_bh_waveform_animation(calculate_bh_loop_plot(magnetic, operatingPoint));
+}
+
+void Painter::paint_bh_waveform_animation(const BhLoopPlot& plot) {
+    if (plot.loops.empty() || plot.frameTimes.empty()) {
+        throw InvalidInputException(ErrorCode::MISSING_DATA, "B-H waveform plot: no loop or no animation frames");
+    }
+    if (plot.current.size() < 2 || plot.currentTime.size() != plot.current.size()) {
+        throw InvalidInputException(ErrorCode::MISSING_DATA, "B-H waveform plot: the plot has no current waveform");
+    }
+    // The canvas, as paint_bh_loop's: two panels sharing the time axis (current above, B below) and the legend to the right.
+    const double plotLeft = 90;
+    const double plotTop = 20;
+    const double plotWidth = 620;
+    const double panelHeight = 230;
+    const double panelGap = 40;
+    const double legendLeft = plotLeft + plotWidth + 30;
+    const double lineHeight = 34;
+    const double width = legendLeft + 260;
+    const double height = plotTop + 2 * panelHeight + panelGap + 70;
+    const double milli = 1000;
+    const double micro = 1e6;
+
+    _root = SVG::SVG();
+    _frameFixedByPlot = true;
+    _coreFamily = std::nullopt;
+    _root.set_attr("width", std::to_string(static_cast<int>(width)));
+    _root.set_attr("height", std::to_string(static_cast<int>(height)));
+    _root.set_attr("viewBox", "0 0 " + std::to_string(static_cast<int>(width)) + " " + std::to_string(static_cast<int>(height)));
+
+    auto addText = [&](SVG::Element* parent, double x, double y, const std::string& content, double fontSize, const std::string& color,
+                       const std::string& anchor) {
+        auto* text = parent->add_child<SVG::Text>(x, y, escape_xml(content));
+        text->set_attr("font-size", bh_format_significant(fontSize, 3)).set_attr("fill", color).set_attr("text-anchor", anchor);
+        return text;
+    };
+    auto addLine = [&](SVG::Element* parent, double x1, double y1, double x2, double y2, const std::string& color, double strokeWidth) {
+        // SVG::Line takes (x1, x2, y1, y2).
+        auto* line = parent->add_child<SVG::Line>(x1, x2, y1, y2);
+        line->set_attr("stroke", color).set_attr("stroke-width", bh_format_significant(strokeWidth, 3));
+        return line;
+    };
+
+    // One period from the core loop's start, the instants the B-H loop's dots are at.
+    const auto& coreLoop = plot.loops[0].loop;
+    const double period = 1 / coreLoop.frequency;
+    const double start = coreLoop.time.front();
+    auto toX = [&](double time) { return plotLeft + (time - start) / period * plotWidth; };
+
+    struct Signal {
+        std::string attribute;
+        std::string color;
+        const std::vector<double>* time;
+        const std::vector<double>* values;
+        double scale;
+    };
+    struct Panel {
+        double top;
+        std::string label;
+        std::vector<Signal> signals;
+    };
+    std::vector<Panel> panels(2);
+    panels[0].top = plotTop;
+    panels[0].label = "i (A)";
+    panels[0].signals.push_back({"CURRENT", "#444444", &plot.currentTime, &plot.current, 1.0});
+    panels[1].top = plotTop + panelHeight + panelGap;
+    panels[1].label = "B (mT)";
+    for (const auto& plotLoop : plot.loops) {
+        panels[1].signals.push_back({bh_loop_source_attribute(plotLoop.source), bh_loop_color(plotLoop.source), &plotLoop.loop.time,
+                                     &plotLoop.loop.magneticFluxDensity, milli});
+    }
+
+    double stepTime;
+    auto ticksTime = nice_ticks(0, period * micro, stepTime);
+    for (const auto& panel : panels) {
+        double minimum = std::numeric_limits<double>::max(), maximum = std::numeric_limits<double>::lowest();
+        for (const auto& signal : panel.signals) {
+            for (double value : *signal.values) {
+                minimum = std::min(minimum, value * signal.scale);
+                maximum = std::max(maximum, value * signal.scale);
+            }
+        }
+        if (!(maximum > minimum)) {
+            // A constant signal: a band around it, so it is drawn mid-panel.
+            double pad = std::max(std::abs(maximum) * 0.1, 1e-9);
+            minimum -= pad;
+            maximum += pad;
+        }
+        double span = maximum - minimum;
+        minimum -= 0.08 * span;
+        maximum += 0.08 * span;
+        auto toY = [&](double value) { return panel.top + panelHeight - (value - minimum) / (maximum - minimum) * panelHeight; };
+
+        auto* grid = _root.add_child<SVG::Group>();
+        double stepValue;
+        for (double tick : nice_ticks(minimum, maximum, stepValue)) {
+            double y = toY(tick);
+            addLine(grid, plotLeft, y, plotLeft + plotWidth, y, tick == 0 ? "#9a9a9a" : "#e4e4e4", 1);
+            addLine(grid, plotLeft - 6, y, plotLeft, y, "#444444", 1);
+            addText(grid, plotLeft - 10, y + 5, format_tick(tick, stepValue), 16, "#333333", "end");
+        }
+        bool bottomPanel = &panel == &panels.back();
+        for (double tick : ticksTime) {
+            double x = toX(start + tick / micro);
+            addLine(grid, x, panel.top, x, panel.top + panelHeight, "#e4e4e4", 1);
+            if (bottomPanel) {
+                addLine(grid, x, panel.top + panelHeight, x, panel.top + panelHeight + 6, "#444444", 1);
+                addText(grid, x, panel.top + panelHeight + 24, format_tick(tick, stepTime), 16, "#333333", "middle");
+            }
+        }
+        auto* frame = _root.add_child<SVG::Rect>(plotLeft, panel.top, plotWidth, panelHeight);
+        frame->set_attr("fill", "none").set_attr("stroke", "#444444").set_attr("stroke-width", "1.2");
+        auto* yLabel = addText(&_root, 0, 0, panel.label, 18, "#222222", "middle");
+        yLabel->set_attr("transform", "translate(" + bh_format_significant(plotLeft - 62, 4) + " " +
+                                          bh_format_significant(panel.top + panelHeight / 2, 4) + ") rotate(-90)");
+
+        for (const auto& signal : panel.signals) {
+            const auto& time = *signal.time;
+            const auto& values = *signal.values;
+            // The signal over one period from start, as the frames read it.
+            std::stringstream d;
+            d << std::fixed << std::setprecision(2);
+            const size_t numberPoints = 400;
+            for (size_t index = 0; index <= numberPoints; ++index) {
+                double instant = start + period * static_cast<double>(index) / numberPoints;
+                double value = bh_interpolate(values, bh_sample_position(time, bh_instant_in_period(instant, time.front(), period)));
+                d << (index == 0 ? "M " : " L ") << toX(instant) << " " << toY(value * signal.scale);
+            }
+            auto* path = _root.add_child<SVG::Path>();
+            path->set_attr("d", d.str()).set_attr("fill", "none").set_attr("stroke", signal.color).set_attr("stroke-width", "2.2")
+                .set_attr("stroke-linejoin", "round").set_attr("class", "bh_waveform").set_attr("data-signal", signal.attribute);
+
+            std::string positionsX, positionsY, values_;
+            for (size_t frameIndex = 0; frameIndex < plot.frameTimes.size(); ++frameIndex) {
+                double instant = bh_instant_in_period(plot.frameTimes[frameIndex], start, period);
+                double value = bh_interpolate(values, bh_sample_position(time, bh_instant_in_period(instant, time.front(), period)));
+                std::string separator = frameIndex == 0 ? "" : ";";
+                positionsX += separator + bh_format_significant(toX(instant), 6);
+                positionsY += separator + bh_format_significant(toY(value * signal.scale), 6);
+                values_ += separator + format_attribute(value);
+            }
+            auto* dot = _root.add_child<SVG::Circle>(toX(start), toY(values.front() * signal.scale), 6);
+            dot->set_attr("fill", signal.color).set_attr("stroke", "#ffffff").set_attr("stroke-width", "1.5").set_attr("class", "bh_waveform_dot")
+                .set_attr("data-signal", signal.attribute).set_attr("data-values", values_);
+            const std::vector<std::pair<std::string, std::string>> dotAnimations{{"cx", positionsX}, {"cy", positionsY}};
+            for (const auto& [attribute, animationValues] : dotAnimations) {
+                auto* animation = dot->add_child<SvgAnimate>();
+                animation->set_attr("attributeName", attribute).set_attr("values", animationValues).set_attr("dur", coreFluxDensityAnimationDuration)
+                    .set_attr("repeatCount", "indefinite").set_attr("calcMode", "discrete");
+            }
+        }
+    }
+    addText(&_root, plotLeft + plotWidth / 2, height - 14, "t (\xC2\xB5s)", 18, "#222222", "middle");
+
+    auto* legend = _root.add_child<SVG::Group>();
+    double y = plotTop + 20;
+    auto addEntry = [&](const std::string& color, const std::string& label) {
+        addLine(legend, legendLeft, y - 6, legendLeft + 34, y - 6, color, 3);
+        addText(legend, legendLeft + 44, y, label, 16, "#222222", "start");
+        y += lineHeight;
+    };
+    addEntry("#444444", "Current, " + plot.currentWindingName);
+    for (const auto& plotLoop : plot.loops) {
+        addEntry(bh_loop_color(plotLoop.source), "B, " + bh_loop_name(plotLoop));
+    }
+}
+
+void Painter::paint_bh_loop_graph(const BhLoopPlot& plot, bool animated) {
+    if (plot.loops.empty()) {
+        throw InvalidInputException(ErrorCode::MISSING_DATA, "B-H plot: no loop to draw");
+    }
+    if (animated && plot.frameTimes.empty()) {
+        throw InvalidInputException(ErrorCode::MISSING_DATA, "B-H plot: the animation has no frames");
+    }
+    // The canvas, in pixels: the plot area and, to its right, the legend (as the field plots' colour bar).
+    const double plotLeft = 90;
+    const double plotTop = 20;
+    const double plotWidth = 620;
+    const double plotHeight = 540;
+    const double legendLeft = plotLeft + plotWidth + 30;
+    const double lineHeight = 34;
+    const double width = legendLeft + 260;
+    const double height = plotTop + plotHeight + 70;
+    const double milli = 1000;
+
+    _root = SVG::SVG();
+    _frameFixedByPlot = true;
+    _coreFamily = std::nullopt;
+    _root.set_attr("width", std::to_string(static_cast<int>(width)));
+    _root.set_attr("height", std::to_string(static_cast<int>(height)));
+    _root.set_attr("viewBox", "0 0 " + std::to_string(static_cast<int>(width)) + " " + std::to_string(static_cast<int>(height)));
+
+    // The axes span every loop and the origin in H, and B_sat either way in B.
+    double minimumH = 0, maximumH = 0;
+    double minimumB = -plot.saturationFluxDensity, maximumB = plot.saturationFluxDensity;
+    for (const auto& plotLoop : plot.loops) {
+        for (double value : plotLoop.loop.magneticFieldStrength) {
+            minimumH = std::min(minimumH, value);
+            maximumH = std::max(maximumH, value);
+        }
+        for (double value : plotLoop.loop.magneticFluxDensity) {
+            minimumB = std::min(minimumB, value);
+            maximumB = std::max(maximumB, value);
+        }
+    }
+    if (!(maximumH > minimumH) || !(maximumB > minimumB)) {
+        throw CalculationException(ErrorCode::CALCULATION_INVALID_RESULT, "B-H plot: the loops span no field strength or flux density");
+    }
+    double spanH = maximumH - minimumH;
+    double spanB = maximumB - minimumB;
+    minimumH -= 0.06 * spanH;
+    maximumH += 0.06 * spanH;
+    minimumB -= 0.05 * spanB;
+    maximumB += 0.05 * spanB;
+    auto toX = [&](double fieldStrength) { return plotLeft + (fieldStrength - minimumH) / (maximumH - minimumH) * plotWidth; };
+    auto toY = [&](double fluxDensity) { return plotTop + plotHeight - (fluxDensity - minimumB) / (maximumB - minimumB) * plotHeight; };
+    auto addText = [&](SVG::Element* parent, double x, double y, const std::string& content, double fontSize, const std::string& color,
+                       const std::string& anchor) {
+        auto* text = parent->add_child<SVG::Text>(x, y, escape_xml(content));
+        text->set_attr("font-size", bh_format_significant(fontSize, 3)).set_attr("fill", color).set_attr("text-anchor", anchor);
+        return text;
+    };
+    auto addLine = [&](SVG::Element* parent, double x1, double y1, double x2, double y2, const std::string& color, double strokeWidth) {
+        // SVG::Line takes (x1, x2, y1, y2).
+        auto* line = parent->add_child<SVG::Line>(x1, x2, y1, y2);
+        line->set_attr("stroke", color).set_attr("stroke-width", bh_format_significant(strokeWidth, 3));
+        return line;
+    };
+    auto pathData = [&](const std::vector<double>& fieldStrength, const std::vector<double>& fluxDensity) {
+        std::stringstream stream;
+        stream << std::fixed << std::setprecision(2);
+        for (size_t index = 0; index < fieldStrength.size(); ++index) {
+            stream << (index == 0 ? "M " : " L ") << toX(fieldStrength[index]) << " " << toY(fluxDensity[index]);
+        }
+        return stream.str();
+    };
+
+    // Grid, ticks and their labels.
+    double stepH, stepB;
+    auto ticksH = nice_ticks(minimumH, maximumH, stepH);
+    auto ticksB = nice_ticks(minimumB * milli, maximumB * milli, stepB);
+    auto* grid = _root.add_child<SVG::Group>();
+    for (double tick : ticksH) {
+        double x = toX(tick);
+        addLine(grid, x, plotTop, x, plotTop + plotHeight, tick == 0 ? "#9a9a9a" : "#e4e4e4", 1);
+        addLine(grid, x, plotTop + plotHeight, x, plotTop + plotHeight + 6, "#444444", 1);
+        addText(grid, x, plotTop + plotHeight + 24, format_tick(tick, stepH), 16, "#333333", "middle");
+    }
+    for (double tick : ticksB) {
+        double y = toY(tick / milli);
+        addLine(grid, plotLeft, y, plotLeft + plotWidth, y, tick == 0 ? "#9a9a9a" : "#e4e4e4", 1);
+        addLine(grid, plotLeft - 6, y, plotLeft, y, "#444444", 1);
+        addText(grid, plotLeft - 10, y + 5, format_tick(tick, stepB), 16, "#333333", "end");
+    }
+    auto* frame = _root.add_child<SVG::Rect>(plotLeft, plotTop, plotWidth, plotHeight);
+    frame->set_attr("fill", "none").set_attr("stroke", "#444444").set_attr("stroke-width", "1.2");
+    addText(&_root, plotLeft + plotWidth / 2, plotTop + plotHeight + 56, "H (A/m)", 18, "#222222", "middle");
+    auto* yLabel = addText(&_root, 0, 0, "B (mT)", 18, "#222222", "middle");
+    yLabel->set_attr("transform", "translate(" + bh_format_significant(plotLeft - 62, 4) + " " + bh_format_significant(plotTop + plotHeight / 2, 4) +
+                                      ") rotate(-90)");
+
+    // Everything on the axes is clipped to the plot area: the major loop runs far past the operating loops.
+    std::string clipId = "bhPlotArea" + generate_random_string();
+    auto* definitions = _root.add_child<SvgTaggedElement>("defs");
+    auto* clipPath = definitions->add_child<SvgTaggedElement>("clipPath");
+    clipPath->set_attr("id", clipId);
+    clipPath->add_child<SVG::Rect>(plotLeft, plotTop, plotWidth, plotHeight);
+    auto* plotArea = _root.add_child<SVG::Group>();
+    plotArea->set_attr("clip-path", "url(#" + clipId + ")");
+
+    // The static major loop, both branches, only where it is on the axes (its grid runs to +-Hs in 0.1 A/m steps).
+    {
+        const auto& fieldStrength = plot.majorLoop.magneticFieldStrength;
+        double reach = 0.05 * (maximumH - minimumH);
+        std::vector<size_t> visible;
+        for (size_t index = 0; index < fieldStrength.size(); ++index) {
+            if (fieldStrength[index] >= minimumH - reach && fieldStrength[index] <= maximumH + reach) {
+                visible.push_back(index);
+            }
+        }
+        const size_t maximumPoints = 1500;
+        size_t stride = std::max<size_t>(1, visible.size() / maximumPoints);
+        for (const auto* branch : {&plot.majorLoop.upperMagneticFluxDensity, &plot.majorLoop.lowerMagneticFluxDensity}) {
+            std::vector<double> branchH, branchB;
+            for (size_t position = 0; position < visible.size(); position += stride) {
+                branchH.push_back(fieldStrength[visible[position]]);
+                branchB.push_back((*branch)[visible[position]]);
+            }
+            if (!visible.empty() && (visible.size() - 1) % stride != 0) {
+                branchH.push_back(fieldStrength[visible.back()]);
+                branchB.push_back((*branch)[visible.back()]);
+            }
+            if (branchH.size() < 2) {
+                continue;
+            }
+            auto* path = plotArea->add_child<SVG::Path>();
+            path->set_attr("d", pathData(branchH, branchB)).set_attr("fill", "none").set_attr("stroke", "#8c8c8c")
+                .set_attr("stroke-width", "1.4").set_attr("stroke-dasharray", "6 4").set_attr("class", "bh_major_loop");
+        }
+    }
+
+    // B_sat at the operating temperature, either way.
+    const std::string saturationColor = "#ff7f0e";
+    for (double sign : {1.0, -1.0}) {
+        double y = toY(sign * plot.saturationFluxDensity);
+        auto* line = addLine(plotArea, plotLeft, y, plotLeft + plotWidth, y, saturationColor, 1.6);
+        line->set_attr("stroke-dasharray", "10 5").set_attr("class", "bh_saturation");
+        line->set_attr("data-saturation-flux-density", format_attribute(sign * plot.saturationFluxDensity));
+    }
+
+    // The loops: the core's last, on top.
+    std::vector<size_t> drawingOrder;
+    for (size_t loopIndex = plot.loops.size(); loopIndex-- > 0;) {
+        drawingOrder.push_back(loopIndex);
+    }
+    for (size_t loopIndex : drawingOrder) {
+        const auto& plotLoop = plot.loops[loopIndex];
+        const auto& loop = plotLoop.loop;
+        std::string color = bh_loop_color(plotLoop.source);
+        bool isCore = plotLoop.source == BhLoopSource::CORE;
+        std::string d = pathData(loop.magneticFieldStrength, loop.magneticFluxDensity);
+        auto* path = plotArea->add_child<SVG::Path>();
+        path->set_attr("d", d).set_attr("fill", "none").set_attr("stroke", color).set_attr("stroke-width", isCore ? "2.4" : "1.8")
+            .set_attr("stroke-linejoin", "round").set_attr("class", "bh_loop").set_attr("data-source", bh_loop_source_attribute(plotLoop.source));
+        if (animated) {
+            // The full loop faint, and its trace drawing itself over the period.
+            path->set_attr("opacity", "0.22");
+            std::vector<double> arcLength(loop.time.size(), 0);
+            for (size_t index = 1; index < loop.time.size(); ++index) {
+                arcLength[index] = arcLength[index - 1] + std::hypot(toX(loop.magneticFieldStrength[index]) - toX(loop.magneticFieldStrength[index - 1]),
+                                                                     toY(loop.magneticFluxDensity[index]) - toY(loop.magneticFluxDensity[index - 1]));
+            }
+            if (!(arcLength.back() > 0)) {
+                throw CalculationException(ErrorCode::CALCULATION_INVALID_RESULT, "B-H plot: a loop has no length to animate");
+            }
+            const double period = 1 / loop.frequency;
+            const double start = loop.time.front();
+            std::string offsets, positionsX, positionsY;
+            for (size_t frameIndex = 0; frameIndex < plot.frameTimes.size(); ++frameIndex) {
+                // The frame's instant within this loop's period (both are periodic; the loop starts at its excitation's t0).
+                auto position = bh_sample_position(loop.time, bh_instant_in_period(plot.frameTimes[frameIndex], start, period));
+                double fieldStrength = bh_interpolate(loop.magneticFieldStrength, position);
+                double fluxDensity = bh_interpolate(loop.magneticFluxDensity, position);
+                double length = bh_interpolate(arcLength, position);
+                std::string separator = frameIndex == 0 ? "" : ";";
+                offsets += separator + bh_format_significant(1 - length / arcLength.back(), 4);
+                positionsX += separator + bh_format_significant(toX(fieldStrength), 6);
+                positionsY += separator + bh_format_significant(toY(fluxDensity), 6);
+            }
+            auto* trace = plotArea->add_child<SVG::Path>();
+            trace->set_attr("d", d).set_attr("fill", "none").set_attr("stroke", color).set_attr("stroke-width", isCore ? "2.6" : "2")
+                .set_attr("stroke-linejoin", "round").set_attr("pathLength", "1").set_attr("stroke-dasharray", "1 1")
+                .set_attr("stroke-dashoffset", "1").set_attr("class", "bh_trace").set_attr("data-source", bh_loop_source_attribute(plotLoop.source));
+            auto* traceAnimation = trace->add_child<SvgAnimate>();
+            traceAnimation->set_attr("attributeName", "stroke-dashoffset").set_attr("values", offsets)
+                .set_attr("dur", coreFluxDensityAnimationDuration).set_attr("repeatCount", "indefinite").set_attr("calcMode", "discrete");
+            auto* dot = plotArea->add_child<SVG::Circle>(toX(loop.magneticFieldStrength.front()), toY(loop.magneticFluxDensity.front()), isCore ? 6.5 : 5.5);
+            dot->set_attr("fill", color).set_attr("stroke", "#ffffff").set_attr("stroke-width", "1.5").set_attr("class", "bh_dot")
+                .set_attr("data-source", bh_loop_source_attribute(plotLoop.source));
+            const std::vector<std::pair<std::string, std::string>> dotAnimations{{"cx", positionsX}, {"cy", positionsY}};
+            for (const auto& [attribute, values] : dotAnimations) {
+                auto* animation = dot->add_child<SvgAnimate>();
+                animation->set_attr("attributeName", attribute).set_attr("values", values).set_attr("dur", coreFluxDensityAnimationDuration)
+                    .set_attr("repeatCount", "indefinite").set_attr("calcMode", "discrete");
+            }
+        }
+
+        // The peak point and, biased, the DC point.
+        double peakH = loop.magneticFieldStrength[plotLoop.peakIndex];
+        double peakB = loop.magneticFluxDensity[plotLoop.peakIndex];
+        auto* peak = plotArea->add_child<SVG::Circle>(toX(peakH), toY(peakB), isCore ? 5 : 4);
+        peak->set_attr("fill", "#ffffff").set_attr("stroke", color).set_attr("stroke-width", "2").set_attr("class", "bh_peak")
+            .set_attr("data-source", bh_loop_source_attribute(plotLoop.source)).set_attr("data-field-strength", format_attribute(peakH))
+            .set_attr("data-flux-density", format_attribute(peakB));
+        bool biased = loop.magneticFluxDensityDcBias != 0;
+        if (biased) {
+            double x = toX(loop.magneticFieldStrengthDcBias);
+            double y = toY(loop.magneticFluxDensityDcBias);
+            auto* dcPoint = plotArea->add_child<SVG::Path>();
+            std::stringstream cross;
+            cross << std::fixed << std::setprecision(2) << "M " << x - 6 << " " << y - 6 << " L " << x + 6 << " " << y + 6 << " M " << x - 6 << " "
+                  << y + 6 << " L " << x + 6 << " " << y - 6;
+            dcPoint->set_attr("d", cross.str()).set_attr("stroke", color).set_attr("stroke-width", "2.2").set_attr("fill", "none")
+                .set_attr("class", "bh_dc_point").set_attr("data-source", bh_loop_source_attribute(plotLoop.source))
+                .set_attr("data-field-strength", format_attribute(loop.magneticFieldStrengthDcBias))
+                .set_attr("data-flux-density", format_attribute(loop.magneticFluxDensityDcBias));
+        }
+    }
+
+    // Legend: one line per loop (its name and f * oint H dB, the split in data attributes), the major loop and B_sat.
+    auto* legend = _root.add_child<SVG::Group>();
+    double y = plotTop + 20;
+    auto addEntry = [&](const std::string& color, double strokeWidth, const std::string& dashes, const std::string& label) {
+        auto* swatch = addLine(legend, legendLeft, y - 6, legendLeft + 34, y - 6, color, strokeWidth);
+        if (!dashes.empty()) {
+            swatch->set_attr("stroke-dasharray", dashes);
+        }
+        auto* text = addText(legend, legendLeft + 44, y, label, 16, "#222222", "start");
+        y += lineHeight;
+        return text;
+    };
+    for (const auto& plotLoop : plot.loops) {
+        const auto& loop = plotLoop.loop;
+        auto* lossText = addEntry(bh_loop_color(plotLoop.source), 3, "",
+                                  bh_loop_name(plotLoop) + "  " + bh_format_significant(loop.totalVolumetricLosses / 1000, 3) + " kW/m\xC2\xB3");
+        lossText->set_attr("class", "bh_legend_losses").set_attr("data-source", bh_loop_source_attribute(plotLoop.source))
+            .set_attr("data-total-volumetric-losses", format_attribute(loop.totalVolumetricLosses))
+            .set_attr("data-hysteresis-volumetric-losses", format_attribute(loop.hysteresisVolumetricLosses))
+            .set_attr("data-eddy-current-volumetric-losses", format_attribute(loop.eddyCurrentVolumetricLosses))
+            .set_attr("data-excess-volumetric-losses", format_attribute(loop.excessVolumetricLosses));
+    }
+    addEntry("#8c8c8c", 1.6, "6 4", plot.materialName + " major loop");
+    addEntry(saturationColor, 1.6, "10 5", "Bsat " + bh_format_significant(plot.saturationFluxDensity * milli, 3) + " mT");
 }
 
 void Painter::paint_electric_field(OperatingPoint operatingPoint, Magnetic magnetic, size_t harmonicIndex, std::optional<Field> inputField, ElectricFieldVisualizationModel model, ColorPalette colorPalette) {
@@ -3809,7 +4590,7 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
 std::string Painter::export_svg() {
     // Autoscale to fit all content before exporting, except a wire drawing, which paint_wire
     // already framed with the wire's own canvas.
-    if (!_frameFixedByWire) {
+    if (!_frameFixedByWire && !_frameFixedByPlot) {
         _root.autoscale();
     }
     
@@ -5406,6 +6187,16 @@ void Painter::paint_copper_outside_window(Magnetic magnetic) {
             std::ostringstream label;
             label << "'" << turn.turn << "' lies outside the winding window by " << std::setprecision(3) << turn.overrun * 1000 << " mm";
             polygon->add_child<SVG::Title>(escape_xml(label.str()));
+            // ABT #2747: ideal winding drawn whole: the turn's far crossing is its +x one reflected, so it lies outside by the same.
+            if (mirrorIdealWholeSection(coil)) {
+                std::vector<SVG::Point> mirrored;
+                for (auto it = points.rbegin(); it != points.rend(); ++it) {
+                    mirrored.push_back(SVG::Point(-it->first, it->second));
+                }
+                auto farPolygon = shapes->add_child<SVG::Polygon>(scale_points(mirrored, 0, _scale));
+                farPolygon->set_attr("class", "copper_outside_window");
+                farPolygon->add_child<SVG::Title>(escape_xml(label.str() + " (far side)"));
+            }
         }
     }
 }

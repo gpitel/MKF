@@ -88,6 +88,9 @@ enum class ErrorCode : int {
     COIL_INVALID_TURNS = 202,
     COIL_WIRE_NOT_FOUND = 203,
     COIL_SHORTED_TURNS = 204,
+    COIL_COINCIDENT_TURNS = 205,
+    COIL_FORCED_LAYERS_DO_NOT_FIT = 206,  // a section forced to N layers that even its whole winding window cannot hold (ABT #2899)
+    COIL_FORCED_LAYERS_OVERLAP_SECTION = 207,  // a drawn section grown for its forced layers would overlap another section (ABT #2899)
     
     // Material related errors (300-399)
     MATERIAL_NOT_FOUND = 300,
@@ -105,6 +108,7 @@ enum class ErrorCode : int {
     CALCULATION_INVALID_INPUT = 402,
     CALCULATION_ERROR = 403,
     CALCULATION_DIVERGENCE = 404,
+    HARMONICS_NONE_AT_OR_ABOVE_FREQUENCY = 405,  // a harmonics RMS asked above every listed (main) harmonic
     
     // Input/Output errors (500-599)
     IO_FILE_NOT_FOUND = 500,
@@ -112,15 +116,18 @@ enum class ErrorCode : int {
     IO_SCHEMA_VALIDATION_FAILED = 502,
     MISSING_DATA = 503,
     INVALID_INPUT = 504,
+    MISSING_CORE_LOSS_REFERENCE_FLUX = 505,  // a circuit export of a non-square-law core loss got no operating point and no flux (ABT #2522)
     
     // Gap related errors (600-699)
     GAP_NOT_PROCESSED = 600,
     GAP_INVALID_DIMENSIONS = 601,
     GAP_SHAPE_NOT_SET = 602,
+    GAP_TARGET_NOT_REACHABLE = 603,  // no gap gives the target inductance: the model's L(gap) steps across it (ABT #2550)
     
     // Model errors (700-799)
     MODEL_NOT_AVAILABLE = 700,
     MODEL_INVALID_PARAMETERS = 701,
+    UNSUPPORTED_CURVE_FITTING_MODE = 702,  // a circuit-export curve-fitting mode that does not exist (2 was FRACPOLE, ABT #2522)
     
     // Wire related errors (800-899)
     INVALID_WIRE_DATA = 800,
@@ -141,7 +148,10 @@ enum class ErrorCode : int {
     CALCULATION_INVALID_RESULT = 1300,
     CALCULATION_TIMEOUT = 1301,
     INVALID_LOSS_DATA = 1302,
-    CALCULATION_CORE_SATURATES = 1303
+    CALCULATION_CORE_SATURATES = 1303,
+
+    // Converter design errors (1400-1499)
+    CONVERTER_DESIGN_REFUSED = 1400  // Kirchhoff refused the converter design; its own code travels with it (ABT #2733)
 };
 
 /**
@@ -164,6 +174,9 @@ inline std::string to_string(ErrorCode code) {
         case ErrorCode::COIL_INVALID_TURNS: return "COIL_INVALID_TURNS";
         case ErrorCode::COIL_WIRE_NOT_FOUND: return "COIL_WIRE_NOT_FOUND";
         case ErrorCode::COIL_SHORTED_TURNS: return "COIL_SHORTED_TURNS";
+        case ErrorCode::COIL_COINCIDENT_TURNS: return "COIL_COINCIDENT_TURNS";
+        case ErrorCode::COIL_FORCED_LAYERS_DO_NOT_FIT: return "COIL_FORCED_LAYERS_DO_NOT_FIT";
+        case ErrorCode::COIL_FORCED_LAYERS_OVERLAP_SECTION: return "COIL_FORCED_LAYERS_OVERLAP_SECTION";
         case ErrorCode::MATERIAL_NOT_FOUND: return "MATERIAL_NOT_FOUND";
         case ErrorCode::MATERIAL_DATA_MISSING: return "MATERIAL_DATA_MISSING";
         case ErrorCode::MATERIAL_INVALID_PROPERTY: return "MATERIAL_INVALID_PROPERTY";
@@ -177,16 +190,20 @@ inline std::string to_string(ErrorCode code) {
         case ErrorCode::CALCULATION_INVALID_INPUT: return "CALCULATION_INVALID_INPUT";
         case ErrorCode::CALCULATION_ERROR: return "CALCULATION_ERROR";
         case ErrorCode::CALCULATION_DIVERGENCE: return "CALCULATION_DIVERGENCE";
+        case ErrorCode::HARMONICS_NONE_AT_OR_ABOVE_FREQUENCY: return "HARMONICS_NONE_AT_OR_ABOVE_FREQUENCY";
         case ErrorCode::IO_FILE_NOT_FOUND: return "IO_FILE_NOT_FOUND";
         case ErrorCode::IO_PARSE_ERROR: return "IO_PARSE_ERROR";
         case ErrorCode::IO_SCHEMA_VALIDATION_FAILED: return "IO_SCHEMA_VALIDATION_FAILED";
         case ErrorCode::MISSING_DATA: return "MISSING_DATA";
         case ErrorCode::INVALID_INPUT: return "INVALID_INPUT";
+        case ErrorCode::MISSING_CORE_LOSS_REFERENCE_FLUX: return "MISSING_CORE_LOSS_REFERENCE_FLUX";
         case ErrorCode::GAP_NOT_PROCESSED: return "GAP_NOT_PROCESSED";
         case ErrorCode::GAP_INVALID_DIMENSIONS: return "GAP_INVALID_DIMENSIONS";
         case ErrorCode::GAP_SHAPE_NOT_SET: return "GAP_SHAPE_NOT_SET";
+        case ErrorCode::GAP_TARGET_NOT_REACHABLE: return "GAP_TARGET_NOT_REACHABLE";
         case ErrorCode::MODEL_NOT_AVAILABLE: return "MODEL_NOT_AVAILABLE";
         case ErrorCode::MODEL_INVALID_PARAMETERS: return "MODEL_INVALID_PARAMETERS";
+        case ErrorCode::UNSUPPORTED_CURVE_FITTING_MODE: return "UNSUPPORTED_CURVE_FITTING_MODE";
         case ErrorCode::INVALID_WIRE_DATA: return "INVALID_WIRE_DATA";
         case ErrorCode::INVALID_BOBBIN_DATA: return "INVALID_BOBBIN_DATA";
         case ErrorCode::INVALID_COIL_CONFIGURATION: return "INVALID_COIL_CONFIGURATION";
@@ -196,6 +213,7 @@ inline std::string to_string(ErrorCode code) {
         case ErrorCode::CALCULATION_TIMEOUT: return "CALCULATION_TIMEOUT";
         case ErrorCode::INVALID_LOSS_DATA: return "INVALID_LOSS_DATA";
         case ErrorCode::CALCULATION_CORE_SATURATES: return "CALCULATION_CORE_SATURATES";
+        case ErrorCode::CONVERTER_DESIGN_REFUSED: return "CONVERTER_DESIGN_REFUSED";
         default: return "UNKNOWN";
     }
 }
@@ -321,6 +339,16 @@ public:
         : CoilException(ErrorCode::COIL_SHORTED_TURNS, message) {}
 };
 
+// ABT #2478 (Alf, 2026-11-30): two turns described at one position (a stored layout edited by hand, or
+// written by a tool that stacked them) are not a layout: the ring of one passes through the other, and the
+// field kernels answered with their arithmetic ("flux of a ring through itself"). Named after the fault, with
+// the two turns, as ShortedTurns is.
+class CoincidentTurnsException : public CoilException {
+public:
+    explicit CoincidentTurnsException(const std::string& message)
+        : CoilException(ErrorCode::COIL_COINCIDENT_TURNS, message) {}
+};
+
 // ABT #1290 (Alf, 2026-09-20): a corner tighter than the wire's own minimum bend radius is not a
 // numerical problem and not a tolerance: the layout asks the wire to do something the wire is not
 // qualified to do, so the part it describes does not exist. Raised only under real winding, where
@@ -350,6 +378,16 @@ public:
         : MaterialException(ErrorCode::MATERIAL_DATA_MISSING, 
                            "Material data missing for: " + materialName +
                            (missingData.empty() ? "" : " (missing: " + missingData + ")")) {}
+};
+
+// ABT #2522 (Alf, 2026-11-26): a circuit export's core loss that is not proportional to B^2 is evaluated at the design's
+// flux (its operating point) or a flux the caller passes; the export got neither. There is no default flux.
+class MissingCoreLossReferenceFluxException : public MaterialException {
+public:
+    explicit MissingCoreLossReferenceFluxException(const std::string& materialName, const std::string& use)
+        : MaterialException(ErrorCode::MISSING_CORE_LOSS_REFERENCE_FLUX,
+                            "Material " + materialName + ": the circuit export's " + use +
+                            " is evaluated at the design's flux; pass the operating point or a core-loss reference flux density") {}
 };
 
 /**
@@ -675,6 +713,16 @@ public:
         : OpenMagneticsException(ErrorCode::GAP_INVALID_DIMENSIONS, message, "") {}
 };
 
+// ABT #2550: no gap of this core gives the target inductance within the solve's tolerance, because the inductance
+// model's L(gap) steps across the target (its DC-bias solve has two operating points there). A verdict on this
+// (core, turns, target), not an invalid input: callers switch on GAP_TARGET_NOT_REACHABLE; the message carries the
+// gap and the inductances on both sides of the step for people.
+class GapTargetNotReachableException : public GapException {
+public:
+    explicit GapTargetNotReachableException(const std::string& message)
+        : GapException(ErrorCode::GAP_TARGET_NOT_REACHABLE, message) {}
+};
+
 class GapNotProcessedException : public GapException {
 public:
     explicit GapNotProcessedException(const std::string& missingField)
@@ -721,6 +769,33 @@ public:
         : ModelException(ErrorCode::MODEL_NOT_AVAILABLE, 
                         "Model '" + modelName + "' not available" + 
                         (materialName.empty() ? "" : " for material: " + materialName)) {}
+};
+
+// ============================================================================
+// Converter design (Kirchhoff) Exceptions
+// ============================================================================
+
+/**
+ * @brief Kirchhoff refused a converter design. Kirchhoff's string API returns every refusal as
+ * "Exception: " + {"error":{"code","codeNumber","message","data"}} (Kirchhoff src/ApiError.hpp); the bridge
+ * turns that into this exception: the message is Kirchhoff's sentence, and Kirchhoff's code, its number and
+ * its data (JSON text) travel as fields, so a caller decides on the code, never on the text (ABT #2733).
+ */
+class ConverterDesignRefusedException : public OpenMagneticsException {
+public:
+    ConverterDesignRefusedException(const std::string& kirchhoffCode, int kirchhoffCodeNumber,
+                                    const std::string& kirchhoffData, const std::string& message)
+        : OpenMagneticsException(ErrorCode::CONVERTER_DESIGN_REFUSED, message),
+          _kirchhoffCode(kirchhoffCode), _kirchhoffCodeNumber(kirchhoffCodeNumber), _kirchhoffData(kirchhoffData) {}
+
+    const std::string& kirchhoff_code() const noexcept { return _kirchhoffCode; }
+    int kirchhoff_code_number() const noexcept { return _kirchhoffCodeNumber; }
+    const std::string& kirchhoff_data() const noexcept { return _kirchhoffData; }
+
+private:
+    std::string _kirchhoffCode;
+    int _kirchhoffCodeNumber;
+    std::string _kirchhoffData;
 };
 
 // ============================================================================

@@ -78,7 +78,7 @@ OpenMagnetics::Magnetic create_single_winding_magnetic(
 // Basic Inductance Matrix Tests
 // ============================================================================
 
-TEST_CASE("Test inductance matrix dimensions for single winding", "[physical-model][inductance][smoke-test]") {
+TEST_CASE("Test inductance matrix dimensions for single winding", "[physical-model][inductance]") {
     settings.reset();
     clear_databases();
 
@@ -103,7 +103,7 @@ TEST_CASE("Test inductance matrix dimensions for single winding", "[physical-mod
     settings.reset();
 }
 
-TEST_CASE("Test inductance matrix dimensions for two windings", "[physical-model][inductance][smoke-test]") {
+TEST_CASE("Test inductance matrix dimensions for two windings", "[physical-model][inductance]") {
     settings.reset();
     clear_databases();
 
@@ -133,7 +133,7 @@ TEST_CASE("Test inductance matrix dimensions for two windings", "[physical-model
     settings.reset();
 }
 
-TEST_CASE("Test self inductance equals magnetizing plus leakage", "[physical-model][inductance][smoke-test]") {
+TEST_CASE("Test self inductance equals magnetizing plus leakage", "[physical-model][inductance]") {
     settings.reset();
     clear_databases();
 
@@ -163,7 +163,7 @@ TEST_CASE("Test self inductance equals magnetizing plus leakage", "[physical-mod
     settings.reset();
 }
 
-TEST_CASE("Test mutual inductance symmetry", "[physical-model][inductance][smoke-test]") {
+TEST_CASE("Test mutual inductance symmetry", "[physical-model][inductance]") {
     settings.reset();
     clear_databases();
 
@@ -188,7 +188,7 @@ TEST_CASE("Test mutual inductance symmetry", "[physical-model][inductance][smoke
     settings.reset();
 }
 
-TEST_CASE("Test mutual inductance from turns ratio", "[physical-model][inductance][smoke-test]") {
+TEST_CASE("Test mutual inductance from turns ratio", "[physical-model][inductance]") {
     settings.reset();
     clear_databases();
 
@@ -200,10 +200,9 @@ TEST_CASE("Test mutual inductance from turns ratio", "[physical-model][inductanc
     double frequency = 100000;
     double M = inductance.calculate_mutual_inductance(magnetic, 0, 1, frequency);
 
-    // Get magnetizing inductance for primary
-    MagnetizingInductance magnetizingModel("ZHANG");
-    auto magnetizingOutput = magnetizingModel.calculate_inductance_from_number_turns_and_gapping(magnetic);
-    double Lm_primary = magnetizingOutput.get_magnetizing_inductance().get_nominal().value();
+    // The model's own magnetizing term referred to the primary (Alf 2026-12-05, ABT #2758: it was the ZHANG model's
+    // magnetizing inductance, which the matrix no longer uses where the leakage carries the gap's fringing).
+    double Lm_primary = inductance.calculate_matrix_magnetizing_inductance_referred_to_winding(magnetic, 0);
 
     // M = Lm_primary·(N1/N1)·(N2/N1) + Λ01: the magnetizing mutual plus the mutual leakage,
     // evaluated in the same order as the model, so the two must be the same double.
@@ -214,7 +213,7 @@ TEST_CASE("Test mutual inductance from turns ratio", "[physical-model][inductanc
     settings.reset();
 }
 
-TEST_CASE("Test coupling coefficient less than or equal to 1", "[physical-model][inductance][smoke-test]") {
+TEST_CASE("Test coupling coefficient less than or equal to 1", "[physical-model][inductance]") {
     settings.reset();
     clear_databases();
 
@@ -236,7 +235,7 @@ TEST_CASE("Test coupling coefficient less than or equal to 1", "[physical-model]
     settings.reset();
 }
 
-TEST_CASE("Test magnetizing inductance referred to winding scales with turns squared", "[physical-model][inductance][smoke-test]") {
+TEST_CASE("Test magnetizing inductance referred to winding scales with turns squared", "[physical-model][inductance]") {
     settings.reset();
     clear_databases();
 
@@ -298,7 +297,7 @@ TEST_CASE("Test inductance matrix for E core", "[physical-model][inductance]") {
     settings.reset();
 }
 
-TEST_CASE("Test inductance matrix for PQ core", "[physical-model][inductance][smoke-test]") {
+TEST_CASE("Test inductance matrix for PQ core", "[physical-model][inductance]") {
     settings.reset();
     clear_databases();
 
@@ -348,7 +347,7 @@ TEST_CASE("Test inductance matrix for PQ core", "[physical-model][inductance][sm
 // Multi-frequency Tests
 // ============================================================================
 
-TEST_CASE("Test inductance matrix at multiple frequencies", "[physical-model][inductance]") {
+TEST_CASE("Test inductance matrix at multiple frequencies", "[physical-model][inductance]" "[smoke-test]") {
     settings.reset();
     clear_databases();
 
@@ -386,7 +385,7 @@ TEST_CASE("Test inductance matrix at multiple frequencies", "[physical-model][in
 // Consistency Tests
 // ============================================================================
 
-TEST_CASE("Test leakage inductance consistency with standalone calculation", "[physical-model][inductance][smoke-test]") {
+TEST_CASE("Test leakage inductance consistency with standalone calculation", "[physical-model][inductance]") {
     settings.reset();
     clear_databases();
 
@@ -409,7 +408,7 @@ TEST_CASE("Test leakage inductance consistency with standalone calculation", "[p
     settings.reset();
 }
 
-TEST_CASE("Test leakage inductance matrix for two windings", "[physical-model][inductance][leakage-inductance-matrix][smoke-test]") {
+TEST_CASE("Test leakage inductance matrix for two windings", "[physical-model][inductance][leakage-inductance-matrix]") {
     settings.reset();
     clear_databases();
 
@@ -509,7 +508,7 @@ TEST_CASE("Test leakage inductance matrix for three windings", "[physical-model]
     settings.reset();
 }
 
-TEST_CASE("Test magnetizing inductance consistency with standalone calculation", "[physical-model][inductance][smoke-test]") {
+TEST_CASE("Test magnetizing inductance consistency with standalone calculation", "[physical-model][inductance]") {
     settings.reset();
     clear_databases();
 
@@ -552,7 +551,7 @@ TEST_CASE("Test inductance with same winding for leakage returns zero", "[physic
     settings.reset();
 }
 
-TEST_CASE("Test coupling coefficient with self returns 1", "[physical-model][inductance][smoke-test]") {
+TEST_CASE("Test coupling coefficient with self returns 1", "[physical-model][inductance]") {
     settings.reset();
     clear_databases();
 
@@ -569,7 +568,7 @@ TEST_CASE("Test coupling coefficient with self returns 1", "[physical-model][ind
     settings.reset();
 }
 
-TEST_CASE("Test mutual inductance throws for self-reference", "[physical-model][inductance][smoke-test]") {
+TEST_CASE("Test mutual inductance throws for self-reference", "[physical-model][inductance]") {
     settings.reset();
     clear_databases();
 
@@ -781,7 +780,7 @@ TEST_CASE("Test coupling coefficient for three windings", "[physical-model][indu
     settings.reset();
 }
 
-TEST_CASE("Test mutual inductance relationships for three windings", "[physical-model][inductance][multi-winding][smoke-test]") {
+TEST_CASE("Test mutual inductance relationships for three windings", "[physical-model][inductance][multi-winding]") {
     settings.reset();
     clear_databases();
 
@@ -814,8 +813,9 @@ TEST_CASE("Test mutual inductance relationships for three windings", "[physical-
     // The mutual carries the mutual leakage Λ_ij on top of the magnetizing term.
     auto leakageMatrix = LeakageInductance().calculate_leakage_inductance_matrix(magnetic, frequency);
 
-    // Get magnetizing inductances referred to each winding
-    double Lm0 = inductance.calculate_magnetizing_inductance_referred_to_winding(magnetic, 0);
+    // The matrix's magnetizing term referred to winding 0 (Alf 2026-12-05, ABT #2758: it was the reluctance model's
+    // magnetizing inductance, which the matrix no longer uses where the leakage carries the gap's fringing).
+    double Lm0 = inductance.calculate_matrix_magnetizing_inductance_referred_to_winding(magnetic, 0);
 
     // M_ij = Lm0·(N_i/N0)·(N_j/N0) + Λ_ij, which is sqrt(Lm_i·Lm_j) + Λ_ij with Lm_i = Lm0·(N_i/N0)².
     // Evaluated in the model's order, so each must be the same double.
@@ -1006,7 +1006,7 @@ TEST_CASE("Benchmark coupling coefficient calculation", "[!benchmark]") {
 // the primary on the centre leg and the secondary on an outer leg. The matrix was right — the
 // secondary only links the share of primary flux that returns through ITS leg — so the two paths
 // now share one source of truth. This pins that they agree.
-TEST_CASE("Test_Coupling_Coefficient_Agrees_With_Inductance_Matrix", "[physical-model][inductance][multi-column]") {
+TEST_CASE("Test_Coupling_Coefficient_Agrees_With_Inductance_Matrix", "[physical-model][inductance][multi-column]" "[smoke-test]") {
     settings.reset();
     auto path = std::filesystem::path{std::source_location::current().file_name()}
                     .parent_path().append("testData").append("multicolumn_e42_transformer.json");
@@ -1046,7 +1046,7 @@ TEST_CASE("Test_Coupling_Coefficient_Agrees_With_Inductance_Matrix", "[physical-
 // The same coupling on a single-window magnetic, where every winding shares the main column: there
 // the network reproduces the rank-1 closed form exactly, so routing through it must not move the
 // answer, and a well-coupled transformer must still report a coupling near 1.
-TEST_CASE("Test_Coupling_Coefficient_Unchanged_For_Main_Column_Windings", "[physical-model][inductance][smoke-test]") {
+TEST_CASE("Test_Coupling_Coefficient_Unchanged_For_Main_Column_Windings", "[physical-model][inductance]") {
     settings.reset();
     clear_databases();
     std::vector<int64_t> numberTurns({40, 20});
@@ -1055,9 +1055,9 @@ TEST_CASE("Test_Coupling_Coefficient_Unchanged_For_Main_Column_Windings", "[phys
 
     Inductance inductance;
     double mutualInductance = inductance.calculate_mutual_inductance(magnetic, 0, 1, 100000);
-    MagnetizingInductance magnetizingModel("ZHANG");
-    double magnetizingPrimary = magnetizingModel.calculate_inductance_from_number_turns_and_gapping(magnetic)
-                                    .get_magnetizing_inductance().get_nominal().value();
+    // The model's own magnetizing term referred to the primary (Alf 2026-12-05, ABT #2758: it was the ZHANG model's
+    // magnetizing inductance, which the matrix no longer uses where the leakage carries the gap's fringing).
+    double magnetizingPrimary = inductance.calculate_matrix_magnetizing_inductance_referred_to_winding(magnetic, 0);
     double mutualLeakage = LeakageInductance().calculate_leakage_inductance_matrix(magnetic, 100000)[0][1];
     double magnetizingMutual = magnetizingPrimary * (double(numberTurns[0]) / double(numberTurns[0])) * (double(numberTurns[1]) / double(numberTurns[0]));
     CHECK(mutualInductance == magnetizingMutual + mutualLeakage);
@@ -1177,5 +1177,54 @@ TEST_CASE("Test_Toroid_Sector_Winding_Self_Inductance_Is_Placement_Independent",
     CHECK(sectorLeakage > layeredLeakage);
     CHECK(sectorLeakage < 0.01 * closedForm);
 
+    settings.reset();
+}
+
+// ABT #2758. A winding driven alone puts a net current in the window, which the conductors' image lattice cannot hold:
+// the truncated lattice is centred on the window's corner, so the self-leakage depended on where a winding sat. On an
+// ungapped ETD 49 with two outer windings that mirror each other turn for turn about the window's mid-height (26 turns
+// each, 65 between them), main read Λ_11 = 105 uH against Λ_33 = 24.5 uH. The window's net MMF is now returned on the
+// walls, so mirror-image windings have the same self-leakage.
+TEST_CASE("Test_Leakage_Matrix_Mirrored_Windings_Have_Equal_Self_Leakage", "[physical-model][inductance][leakage-inductance]") {
+    settings.reset();
+    std::ifstream masFile(OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "etd49_mirrored_outer_windings.json"));
+    REQUIRE(masFile.good());
+    json masJson = json::parse(masFile);
+    OpenMagnetics::Magnetic magnetic(masJson["magnetic"]);
+
+    auto leakage = LeakageInductance().calculate_leakage_inductance_matrix(magnetic, 10e3);
+    REQUIRE(leakage.size() == 3);
+    CHECK_THAT(leakage[0][0], WithinRel(leakage[2][2], 0.02));
+    // The mutual leakage with the middle winding sits near zero (-3.7 and -4.6 uH), so it is compared on the scale of
+    // the self-leakage: main read 92.1 against -8.9 uH.
+    CHECK_THAT(leakage[0][1], WithinAbs(leakage[2][1], 0.02 * leakage[0][0]));
+
+    auto inductance = Inductance().calculate_inductance_matrix_values(magnetic, 10e3);
+    CHECK_THAT(inductance[0][0], WithinRel(inductance[2][2], 0.005));
+    CHECK_THAT(inductance[0][1], WithinRel(inductance[2][1], 0.005));
+    settings.reset();
+}
+
+// ABT #2758. Prototype 5 of Neusser et al., "Inductance matrix of multi-winding transformers" (IEEE TPEL, accepted
+// 2026), Tables II-IV: PQ 32/20 N87, 0.58 mm centre gap, windings of 38 (two series blocks), 26 (two series blocks)
+// and 7 turns, every block at the paper's position. Measured matrix (Table IV), uH: L11 489.22, L22 232.54,
+// L33 18.20, L12 335.97, L13 90.27, L23 62.84. Main read every element 6-9 % high (the self-leakage of a winding
+// driven alone held a spurious field and the magnetizing term counted the gap's fringing on top); the paper's own
+// model is 2.5-4.3 % high. Now 0.1-1.6 %.
+TEST_CASE("Test_Inductance_Matrix_Neusser_Prototype_5_Against_Measurement", "[physical-model][inductance][leakage-inductance]") {
+    settings.reset();
+    std::ifstream masFile(OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "neusser_pq32_three_windings.json"));
+    REQUIRE(masFile.good());
+    json masJson = json::parse(masFile);
+    OpenMagnetics::Magnetic magnetic(masJson["magnetic"]);
+
+    auto inductance = Inductance().calculate_inductance_matrix_values(magnetic, 10e3);
+    REQUIRE(inductance.size() == 3);
+    const double measured[3][3] = {{489.22e-6, 335.97e-6, 90.27e-6}, {335.97e-6, 232.54e-6, 62.84e-6}, {90.27e-6, 62.84e-6, 18.20e-6}};
+    for (size_t i = 0; i < 3; ++i) {
+        for (size_t j = 0; j < 3; ++j) {
+            CHECK_THAT(inductance[i][j], WithinRel(measured[i][j], 0.04));
+        }
+    }
     settings.reset();
 }

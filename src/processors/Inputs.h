@@ -89,6 +89,11 @@ class Inputs : public MAS::Inputs {
     // sampling), else of `sampledWaveform`, its uniform resample: a data-only waveform has no
     // knots to be exact about (ABT #1460).
     static Harmonics calculate_harmonics_data(const Waveform& waveform, const Waveform& sampledWaveform, double frequency);
+    // RMS of the harmonics at or above minimumFrequency, e.g. a line-frequency choke's switching
+    // ripple: WaveformProcessor::calculate_harmonics_rms. Throws
+    // CalculationException(HARMONICS_NONE_AT_OR_ABOVE_FREQUENCY) when there is none to count.
+    static double calculate_harmonics_rms(const Harmonics& harmonics, double minimumFrequency,
+                                          std::optional<double> harmonicAmplitudeThreshold = std::nullopt);
     static OperatingPointExcitation prune_harmonics(OperatingPointExcitation excitation, double windingLossesHarmonicAmplitudeThreshold, std::optional<size_t> mainHarmonicIndex=std::nullopt);
     static SignalDescriptor prune_harmonics(SignalDescriptor signalDescriptor, double windingLossesHarmonicAmplitudeThreshold, std::optional<size_t> mainHarmonicIndex=std::nullopt);
     static OperatingPoint prune_harmonics(OperatingPoint operatingPoint, double windingLossesHarmonicAmplitudeThreshold, std::optional<size_t> mainHarmonicIndex=std::nullopt);
@@ -159,10 +164,30 @@ class Inputs : public MAS::Inputs {
     // MMF alone (ABT #907, #1467); 0 when it never does. Throws when a winding has no current (ABT #1814).
     // peakAnchorCurrent, here and in the functions that pass it on, receives the current of the peak anchor when that
     // is the one that applied: a caller that has the core's magnetisation curve reads that current's flux there (ABT #2502).
-    static double calculate_magnetizing_current_dc_anchor(const OperatingPoint& operatingPoint, size_t windingIndex, Waveform voltageSampledWaveform, double magnetizingInductance);
+    // ABT #2560 (Alf, 2026-11-24): no DC for a balanced bipolar current. When the winding's voltage is volt-second
+    // balanced, two or more windings conduct at the same instant (transformer action, Alf 2026-11-25) and the
+    // windings' net ampere-turns average zero (is_ampere_turn_current_balanced), the magnetizing current gets no DC
+    // anchor: 0. The net ampere-turns are signed by the windings' isolation sides and scaled by the turns ratios
+    // (Np/Nk, one per winding after the first), as calculate_ampere_turn_current sums them; they are read only when
+    // that test is reached, and it throws MISSING_DATA when there are none (a stand-in coil passes the design
+    // requirements' turnsRatios, Alf 2026-11-25).
+    static double calculate_magnetizing_current_dc_anchor(const OperatingPoint& operatingPoint, size_t windingIndex, Waveform voltageSampledWaveform, double magnetizingInductance,
+                                                          const std::vector<double>& turnsRatios, std::optional<std::vector<IsolationSide>> isolationSides);
     static double calculate_magnetizing_current_dc_anchor(OperatingPointExcitation excitation, const WindingConduction& conduction, size_t windingIndex,
                                                           Waveform voltageSampledWaveform, double magnetizingInductance,
+                                                          const std::vector<double>& turnsRatios, const std::vector<IsolationSide>& isolationSides,
                                                           std::optional<double>* peakAnchorCurrent = nullptr);
+    // Whether the windings' net ampere-turns, sum_k c_k (N_k/N_0) i_k(t) on the conduction grid (c_k = +1 on the
+    // primary side, -1 elsewhere, as calculate_ampere_turn_current), average zero: their mean is at most
+    // negligibleCurrentFraction of their peak, the figure below which the conduction classifier reads a current as none.
+    static bool is_ampere_turn_current_balanced(const WindingConduction& conduction, const std::vector<double>& turnsRatios,
+                                                const std::vector<IsolationSide>& isolationSides);
+    // A current at most this fraction of its peak is read as no current: the conduction classifier's figure
+    // (calculate_winding_conduction, ABT #1467), and the one a net ampere-turn DC is negligible against (ABT #2560).
+    static constexpr double negligibleCurrentFraction = 0.01;
+    // The isolation side of every winding of an operating point: the declared ones, and MKF's index convention for
+    // the windings past them (as process_operating_point and get_isolation_sides_used extend them, ABT #1467).
+    static std::vector<IsolationSide> resolve_winding_isolation_sides(std::optional<std::vector<IsolationSide>> isolationSides, size_t numberWindings);
     // The ampere-turn current of an operating point: i_m(t) = sum_k c_k (N_k/N_ref) i_k(t), the
     // single current that, in the reference winding, drives the same core flux as all windings
     // together. Built from the winding current WAVEFORMS on one common period grid, so phase and
@@ -278,7 +303,8 @@ class Inputs : public MAS::Inputs {
                                                             const std::vector<double>& turnsRatios,
                                                             bool compress,
                                                             std::optional<Waveform> voltageSampledWaveform = std::nullopt,
-                                                            std::optional<double>* peakAnchorCurrent = nullptr);
+                                                            std::optional<double>* peakAnchorCurrent = nullptr,
+                                                            std::optional<std::vector<IsolationSide>> isolationSides = std::nullopt);
     static SignalDescriptor calculate_magnetizing_current(OperatingPointExcitation& excitation,
                                                             double magnetizingInductance,
                                                             bool compress,
@@ -418,6 +444,15 @@ class Inputs : public MAS::Inputs {
     // The valleys that bound a record's switching cycles, or nothing when the record is not a record
     // of repeated switching cycles by the definition above.
     static std::optional<std::vector<size_t>> find_switching_cycle_valleys(const std::vector<double>& time, const std::vector<double>& data);
+    // The valleys of a line-cycle record made to bound one switching period each (ABT #2522, Alf 2026-11-27), from
+    // find_switching_cycle_valleys: near a line zero crossing the record shows (a) cycles in which the line outran the
+    // ripple, so the flux did not reverse and one "cycle" spans k periods, and (b) a reversal far smaller than the
+    // ripple (the modulation changing polarity), which closes a "cycle" of a few samples. Each cycle's yardstick is the
+    // median duration of the found cycles around it (4 on each side, itself excluded), taken once. A cycle shorter than
+    // half its yardstick loses the less prominent of its two valleys (prominence: the smaller of the fall into the valley
+    // and the rise out of it); a cycle k = round(duration / yardstick) >= 2 times as long is cut into k cycles at the
+    // samples nearest to equal times. A variable-frequency record (CRM) whose cycles change smoothly is left as it is.
+    static std::vector<size_t> regularize_switching_cycle_valleys(const std::vector<double>& time, const std::vector<double>& data, std::vector<size_t> valleys);
     // The envelope a record of switching cycles rides on, one value per cycle (valleys from
     // find_switching_cycle_valleys): the record's time average over the cycles centred on each one. The core
     // losses price it as the line-frequency loop (ABT #1636) and the magnetizing inductance reads its peak as
@@ -539,6 +574,10 @@ MagneticRoleDecision magnetic_role(const Inputs& inputs);
 // differential-mode choke when the declarations make the magnetic one (its magnetizing current is
 // the sum of its windings' line currents).
 std::optional<MAS::Topology> magnetizing_model_topology(const Inputs& inputs);
+// The turns ratios the magnetizing-inductance model is given for a coil lacking windings (the core adviser's
+// one-winding stand-in): the design requirements' turnsRatios, resolved; std::nullopt when they have none (ABT #2560,
+// Alf 2026-11-25).
+std::optional<std::vector<double>> magnetizing_model_turns_ratios(const Inputs& inputs);
 
 bool operator==(Inputs lhs, Inputs rhs);
 

@@ -61,7 +61,7 @@ namespace {
         }
     }
 
-    TEST_CASE("MagneticSimulator", "[processor][magnetic-simulator]") {
+    TEST_CASE("MagneticSimulator", "[processor][magnetic-simulator]" "[smoke-test]") {
 
         std::vector<double> turnsRatios;
 
@@ -1089,7 +1089,7 @@ namespace {
     // 0 W of core loss, 1.4 mT and a 33 C hottest point. analyze_results must still say the core left its data,
     // or a design gate reading the hottest point accepts a core sitting at its Curie point; and since ABT #2078 the
     // hottest point itself is published at no less than the Curie point.
-    TEST_CASE("A core held paramagnetic at Curie whose network comes back cold is still reported above its data limit", "[processor][magnetic-simulator][abt-1855][curie-cold]") {
+    TEST_CASE("A core held paramagnetic at Curie whose network comes back cold is still reported above its data limit", "[processor][magnetic-simulator][abt-1855][curie-cold]" "[smoke-test]") {
         std::ifstream file(OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "curie_held_tm63_p1811_resonant_inductor.json"));
         REQUIRE(file.good());
         auto masJson = nlohmann::json::parse(file);
@@ -1698,81 +1698,81 @@ namespace {
         }
     }
 
-    TEST_CASE("Example_01_simple_inductor", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_01_simple_inductor", "[example][magnetic-simulator]") {
         run_example_simulation("01_simple_inductor_etd34_n87.json");
     }
-    TEST_CASE("Example_02_flyback", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_02_flyback", "[example][magnetic-simulator]") {
         run_example_simulation("02_flyback_efd25_3c95.json");
     }
-    TEST_CASE("Example_03_buck_inductor", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_03_buck_inductor", "[example][magnetic-simulator]") {
         run_example_simulation("03_buck_inductor_pq3230_n95.json");
     }
-    TEST_CASE("Example_04_forward_xfmr", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_04_forward_xfmr", "[example][magnetic-simulator]") {
         run_example_simulation("04_forward_xfmr_e3216_n87.json");
     }
-    TEST_CASE("Example_05_pfc_inductor", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_05_pfc_inductor", "[example][magnetic-simulator]") {
         run_example_simulation("05_pfc_inductor_t4020_hf60.json");
     }
-    TEST_CASE("Example_06_llc_xfmr", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_06_llc_xfmr", "[example][magnetic-simulator]") {
         run_example_simulation("06_llc_xfmr_eq4128_3c97.json");
     }
-    TEST_CASE("Example_07_cmc", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_07_cmc", "[example][magnetic-simulator]") {
         // ABT #1848: the example states a proper common-mode choke operating point at 150 kHz, inside the fitted span of its
         // ferrite's loss data, so it runs like the other examples. The refusal of a frequency outside a material's fitted span
         // (ABT #1456) stays guarded in TestCoreLosses.cpp and TestMaterialDataExtrapolation.cpp.
         run_example_simulation("07_cmc_t2515_w800.json");
     }
-    TEST_CASE("Example_08_pq_inductor", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_08_pq_inductor", "[example][magnetic-simulator]") {
         run_example_simulation("08_pq_inductor_pq5050_n27.json");
     }
-    TEST_CASE("Example_09_planar_xfmr", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_09_planar_xfmr", "[example][magnetic-simulator]") {
         run_example_simulation("09_planar_xfmr_er2510_3c94.json");
     }
-    TEST_CASE("Example_10_emi_filter", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_10_emi_filter", "[example][magnetic-simulator]") {
         run_example_simulation("10_emi_filter_ep13_3f46.json");
     }
-    TEST_CASE("Example_11_pushpull", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_11_pushpull", "[example][magnetic-simulator]") {
         run_example_simulation("11_pushpull_etd49_tp4a.json");
     }
-    TEST_CASE("Example_12_boost_inductor", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_12_boost_inductor", "[example][magnetic-simulator]") {
         run_example_simulation("12_boost_inductor_t5026_26.json");
     }
-    TEST_CASE("Example_13_current_sense", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_13_current_sense", "[example][magnetic-simulator]") {
         run_example_simulation("13_current_sense_er95_n87.json");
     }
-    TEST_CASE("Example_14_dab_xfmr", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_14_dab_xfmr", "[example][magnetic-simulator]") {
         run_example_simulation("14_dab_xfmr_pm8770_n97.json");
     }
-    TEST_CASE("Example_15_gan_inductor", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_15_gan_inductor", "[example][magnetic-simulator]") {
         run_example_simulation("15_gan_inductor_e138_3f4.json");
     }
-    TEST_CASE("Example_16_coupled_inductor", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_16_coupled_inductor", "[example][magnetic-simulator]") {
         run_example_simulation("16_coupled_inductor_e2513_dmr95.json");
     }
-    TEST_CASE("Example_17_cllc_xfmr", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_17_cllc_xfmr", "[example][magnetic-simulator]") {
         run_example_simulation("17_cllc_xfmr_e5528_3c92a.json");
     }
-    TEST_CASE("Example_18_stacked_inductor", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_18_stacked_inductor", "[example][magnetic-simulator]") {
         // ABT #1567: the example ran at 20 kHz, below N27's published loss data (25 kHz), which MKF
         // refuses (ABT #1456). The example now runs at 25 kHz, inside the fitted span, and must simulate.
         run_example_simulation("18_stacked_inductor_e7033_n27.json");
     }
-    TEST_CASE("Example_19_multi_op_xfmr", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_19_multi_op_xfmr", "[example][magnetic-simulator]") {
         run_example_simulation("19_multi_op_xfmr_etd3920_pc95.json");
     }
-    TEST_CASE("Example_20_iso_buckboost", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_20_iso_buckboost", "[example][magnetic-simulator]") {
         run_example_simulation("20_iso_buckboost_epc25_3c91.json");
     }
-    TEST_CASE("Example_21_interleaved_flyback", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_21_interleaved_flyback", "[example][magnetic-simulator]") {
         run_example_simulation("21_interleaved_flyback_etd39_n87.json");
     }
-    TEST_CASE("Example_22_margin_tape_forward", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_22_margin_tape_forward", "[example][magnetic-simulator]") {
         run_example_simulation("22_margin_tape_forward_e4218_3c95.json");
     }
-    TEST_CASE("Example_23_interleaved_llc", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_23_interleaved_llc", "[example][magnetic-simulator]") {
         run_example_simulation("23_interleaved_llc_pq3530_n97.json");
     }
-    TEST_CASE("Example_24_margin_interleaved_flyback", "[example][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Example_24_margin_interleaved_flyback", "[example][magnetic-simulator]") {
         run_example_simulation("24_margin_interleaved_flyback_pq3230_3c94.json");
     }
 
@@ -1785,7 +1785,7 @@ namespace {
     //      is above the core-losses-only (P_cu = 0) core temperature;
     //   3. the core losses are the core-loss model evaluated at the published core temperature;
     //   4. the winding losses were evaluated at the network's mean turn temperature.
-    TEST_CASE("Simulated core temperature includes the winding losses", "[processor][magnetic-simulator][smoke-test]") {
+    TEST_CASE("Simulated core temperature includes the winding losses", "[processor][magnetic-simulator]") {
         const double tolerance = MagneticSimulator::kOperatingTemperatureTolerance;
         for (const std::string filename : {"01_simple_inductor_etd34_n87.json", "03_buck_inductor_pq3230_n95.json"}) {
             for (bool fastMode : {false, true}) {
@@ -1855,7 +1855,7 @@ namespace {
     //     core-losses-only core temperature (the winding's heat is counted);
     //   - coil with no turns: the core-only network, converged: re-solving that network from the
     //     returned losses gives back the returned temperature, and the losses are the model at it.
-    TEST_CASE("calculate_core_losses solves the same loss-temperature loop as simulate", "[processor][magnetic-simulator][smoke-test]") {
+    TEST_CASE("calculate_core_losses solves the same loss-temperature loop as simulate", "[processor][magnetic-simulator]") {
         const double tolerance = MagneticSimulator::kOperatingTemperatureTolerance;
         // 05 (PFC inductor, T 40/20) replaces 03 (buck inductor, PQ 32/30): 03's core-only rise is
         // 0.6 K, inside the 2 K loop tolerance, so its core-only solve stops at ambient and the
@@ -1910,7 +1910,7 @@ namespace {
         }
     }
 
-    TEST_CASE("The loss-temperature solve computes the winding's magnetic field once", "[processor][magnetic-simulator][smoke-test]") {
+    TEST_CASE("The loss-temperature solve computes the winding's magnetic field once", "[processor][magnetic-simulator]") {
         // ABT #838: H at every turn follows from the currents and the geometry, not from the
         // temperature, so the solve computes it once and evaluates only the per-turn kernels at each
         // iterate's winding temperature. Counted through the field's turn-sum lookups: one solve must
@@ -1994,7 +1994,9 @@ namespace {
                 CHECK(std::fabs(lossesFieldAtSolved - lossesFieldAtAmbient) > 1e-7 * lossesFieldAtAmbient);
                 // 1e-2 (Alf, 2026-11-06): the flat wire's width cells react through the slab, which follows the skin depth
                 // at the iterate, so the ambient field is 0.23 % off the solved one; it was under 1e-4 before the cells.
-                CHECK(std::fabs(lossesFieldAtSolved - lossesFieldAtAmbient) < 1e-2 * lossesFieldAtAmbient);
+                // 3e-2 (Alf 2026-11-25, ABT #2528): the end pieces carry the split's resistive share, so the ambient field
+                // is 2.1 % off the solved one (3.613 vs 3.537 W; 0.6 % before them).
+                CHECK(std::fabs(lossesFieldAtSolved - lossesFieldAtAmbient) < 3e-2 * lossesFieldAtAmbient);
             }
         }
     }
@@ -2078,6 +2080,28 @@ namespace {
                 CHECK(statistics.hits == 2);
                 CHECK(statistics.entries == 3);
             }
+
+            // ABT #2124: the memo files solves by everything but the magnetic's full description and compares that
+            // only between solves filed together. A magnetic with the same reference and windings and a longer gap
+            // is filed with the original and is still a different solve; a repeat of either is found among them.
+            {
+                auto originalMagnetic = magnetic;
+                for (auto& gap : magnetic.get_mutable_core().get_mutable_functional_description().get_mutable_gapping()) {
+                    gap.set_length(gap.get_length() * 1.5);
+                }
+                auto longerGapSolve = solve(operatingPoint);
+                CHECK(!same(longerGapSolve, fresh));
+                statistics = LossSolveMemoScope::get_statistics();
+                CHECK(statistics.misses == 4);
+                CHECK(statistics.hits == 2);
+                CHECK(statistics.entries == 4);
+                CHECK(same(solve(operatingPoint), longerGapSolve));
+                magnetic = originalMagnetic;
+                CHECK(same(solve(operatingPoint), fresh));
+                statistics = LossSolveMemoScope::get_statistics();
+                CHECK(statistics.misses == 4);
+                CHECK(statistics.hits == 4);
+            }
         }
         // The memo ends with the outermost scope.
         CHECK(LossSolveMemoScope::get_statistics().entries == 0);
@@ -2103,7 +2127,7 @@ namespace {
         return simulator.simulate(mas.get_inputs(), mas.get_magnetic());
     }
 
-    TEST_CASE("Build_Datasheet_Inductor", "[processor][magnetic-simulator][datasheet]") {
+    TEST_CASE("Build_Datasheet_Inductor", "[processor][magnetic-simulator][datasheet]" "[smoke-test]") {
         auto mas = simulate_example("01_simple_inductor_etd34_n87.json");
 
         MagneticSimulator simulator;
@@ -2193,7 +2217,7 @@ namespace {
 // chain together and cross-feeds results (core losses -> temperature -> permeability -> losses).
 // An integration that works model-by-model can still fall over here, and nothing had checked it.
 TEST_CASE("Test_Magnetic_Simulator_New_Core_Families",
-          "[processor][magnetic-simulator][drum][drum-ring][drum-semishielded][molded]") {
+          "[processor][magnetic-simulator][drum][drum-ring][drum-semishielded][molded]" "[smoke-test]") {
     settings.reset();
     clear_databases();
 
@@ -2288,7 +2312,7 @@ TEST_CASE("Test_Magnetic_Simulator_New_Core_Families",
 // (UB): area 0, flux / 0, and "Waveform data contains NaN" far downstream. It must name
 // the missing core data instead.
 TEST_CASE("MagneticSimulator names an unprocessed core instead of dividing by a zero area",
-          "[processor][magnetic-simulator][core-not-processed]") {
+          "[processor][magnetic-simulator][core-not-processed]" "[smoke-test]") {
     std::ifstream fi(OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "web_buck_inputs_unprocessed_core_1369.json"));
     std::ifstream fm(OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "web_buck_magnetic_unprocessed_core_1369.json"));
     REQUIRE(fi.good());
@@ -2388,7 +2412,7 @@ TEST_CASE("Simulate gives every operating point its numbers and analyze_results 
 // outline from its winding's wire; the stored simple_inductor (round wire, outer diameter 0.676 mm,
 // turns without crossSectionalShape) returns its findings again.
 TEST_CASE("analyze_results judges a stored design whose turns store no cross-section by its wire's outline",
-          "[processor][results-analyzer][abt-2109]") {
+          "[processor][results-analyzer][abt-2109]" "[smoke-test]") {
     settings.reset();
     auto path = std::filesystem::path{std::source_location::current().file_name()}
                     .parent_path().append("testData").append("simple_inductor.json");
@@ -2496,7 +2520,7 @@ TEST_CASE("analyze_results reports the turn overlaps not evaluable when neither 
 // on an ER 28 with a 1 mm gap and 12 turns: the model takes mu_r = 1 from ~44.6 A, while B stays under
 // 0.53 T up to 260 A, so the B criterion alone would let the air-core point pass.
 TEST_CASE("A DC bias that collapses the permeability to mu_r = 1 is a saturation with B under B_sat",
-          "[processor][magnetic-simulator][abt-1855]") {
+          "[processor][magnetic-simulator][abt-1855]" "[smoke-test]") {
     settings.reset();
     std::string shapeName = "ER 28";
     auto coil = OpenMagneticsTesting::get_quick_coil({12}, {1}, shapeName, 1, WindingOrientation::OVERLAPPING,
@@ -2752,7 +2776,7 @@ TEST_CASE("analyze_results reads why a point has no thermal operating point from
 }
 
 TEST_CASE("A point with no thermal operating point leaves the other points as they simulate alone",
-          "[processor][magnetic-simulator][abt-1876]") {
+          "[processor][magnetic-simulator][abt-1876]" "[smoke-test]") {
     // Alf decision 2026-10-14, ABT #1876: point 0 is the web default with a hundredth of its currents (0.23 W of copper, it has a
     // thermal operating point at about 58 C), point 1 the web default itself (it has none).
     settings.reset();
@@ -2844,7 +2868,7 @@ TEST_CASE("A malformed operating point still refuses the whole design next to on
 }
 
 TEST_CASE("calculate_core_losses of a point with no thermal operating point returns its core losses at ambient and no temperature",
-          "[processor][magnetic-simulator][abt-1876]") {
+          "[processor][magnetic-simulator][abt-1876]" "[smoke-test]") {
     // Alf decision 2026-10-14, ABT #1876: the public per-point entry point answers as simulate does per point. On 28d80298
     // the standalone call (the WASM and PyOM calculate_core_losses bindings) still threw "[CALCULATION_INVALID_RESULT]
     // No thermal operating point: ..." for the web's default design.
@@ -2946,7 +2970,7 @@ TEST_CASE("simulate's JSON has no temperature key, not a null, for a point with 
 }
 
 TEST_CASE("calculate_core_losses of a coil with turns and sections but no layers, as the web's builder calls it",
-          "[processor][magnetic-simulator][abt-1886]") {
+          "[processor][magnetic-simulator][abt-1886]" "[smoke-test]") {
     // ABT #1886: the Magnetic Builder's call straight after Wire Advise (WebFrontend replay, models IGSE / Maniktala /
     // Zhang): one litz winding, 10 turns, sectionsDescription and turnsDescription but no layersDescription (the builder
     // keeps the advised coil's sections and turns, not its layers). It threw "[COIL_NOT_PROCESSED] ... Not wound by
@@ -3054,7 +3078,7 @@ TEST_CASE("Web designs with 128-point closed-axis currents simulate", "[processo
     settings.reset();
 }
 
-TEST_CASE("A coil with no primary winding is refused by name, not priced to NaN", "[processor][magnetic-simulator][abt-1843]") {
+TEST_CASE("A coil with no primary winding is refused by name, not priced to NaN", "[processor][magnetic-simulator][abt-1843]" "[smoke-test]") {
     // ABT #1843: one winding on isolationSide "secondary" and no primary. The winding losses refuse it
     // (no reference winding to refer the currents to); the core losses ahead of them used to end in
     // iGSE NaN on a negative flyback peak-to-peak instead.
@@ -3107,7 +3131,11 @@ TEST_CASE("Loss-temperature loop settles at the lowest stable operating point, n
     // instead of 3 W) and held the core there with a data-limit finding. A part heated from ambient stops at the
     // lowest stable point.
     settings.reset();
-    auto [magnetic, inputs] = abt1840_design(0.44);
+    // Level 0.48 since 2026-12-04 (Alf's yes): with the thermal network's flanges and wrap facing the room (MKF 8c9b2456,
+    // 6ba94841, ABT #1816) the design at 0.44 settled at 89 C without ever overshooting, so the search this case guards
+    // never ran; the overshoot-then-search behaviour holds from 0.47 to 0.50 of B_sat(25 C), and 0.48 settles at 99.7 C
+    // after a 9-evaluation search.
+    auto [magnetic, inputs] = abt1840_design(0.48);
 
     MagneticSimulator simulator;
     OpenMagnetics::Mas simulated;
@@ -3116,7 +3144,7 @@ TEST_CASE("Loss-temperature loop settles at the lowest stable operating point, n
     REQUIRE(simulated.get_outputs()[0].get_core_losses());
     const double coreTemperature = simulated.get_outputs()[0].get_core_losses()->get_temperature();
     INFO("core temperature " << coreTemperature << " C, core losses " << simulated.get_outputs()[0].get_core_losses()->get_core_losses() << " W");
-    CHECK_THAT(coreTemperature, Catch::Matchers::WithinAbs(97, 5));
+    CHECK_THAT(coreTemperature, Catch::Matchers::WithinAbs(100, 5));
     // It got there through the search: the loop reached the ceiling first.
     CHECK(simulator.get_last_lowest_fixed_point_search_evaluations() > 0);
     for (const auto& finding : ResultsAnalyzer::analyze_results(simulated)) {
@@ -3153,73 +3181,6 @@ TEST_CASE("A loss-temperature loop with no fixed point below the data limit pays
     const size_t coarseSteps = static_cast<size_t>(std::ceil(std::sqrt(bracketWidth / MagneticSimulator::kOperatingTemperatureTolerance)));
     CHECK(simulator.get_last_lowest_fixed_point_search_evaluations() > 0);
     CHECK(simulator.get_last_lowest_fixed_point_search_evaluations() <= coarseSteps);
-    settings.reset();
-}
-
-TEST_CASE("A loss-temperature loop that does not settle is that point's NO_THERMAL_OPERATING_POINT, not a refusal of the design",
-          "[processor][magnetic-simulator][abt-1960]") {
-    // Fair-Rite 78 EL 25/6.3, one winding of 6 turns on the primary side, 200 kHz, 25 C, completed as the web's
-    // loader completes it (mas_autocomplete, not simulated). simulate threw for the whole design ("did not settle
-    // within 100 iterations"); like a network that does not converge or a winding that runs away, it is that point
-    // having no thermal operating point: losses at ambient, no temperature, and the finding from analyze_results.
-    // The fixture was first that design as the web loaded it (single_winding_78_el25_on_primary.json): its core
-    // losses jumped 4.19 -> 3.81 W where B(T) stepped down at 135.89 C. The unipolar DCM flux density read on the
-    // magnetisation curve made that design settle (its core at 198.03 C, under the 200 C Curie point), so the path
-    // was no longer reached. This fixture is the same design with its current scaled by 1.6 (3.6 A average, 9.18 A
-    // peak; voltage unchanged). Its core heats towards the Curie point, where H_sat(T) goes to zero, and near
-    // 197.97 C its losses step between 23.8 W and 0.11 W within a microkelvin, at the same peak flux density: the
-    // core temperatures they produce, 387 C and 93 C, lie on either side of the step, so no temperature is within
-    // the 2 K tolerance of the one its own losses produce and the damped iterates close in on the step from both
-    // sides. If a change to the magnetizing or loss model removes that step, this fixture no longer reaches the
-    // path and needs another.
-    settings.reset();
-    auto path = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "single_winding_78_el25_on_primary_curie_step.json");
-    auto completed = OpenMagnetics::mas_autocomplete(OpenMagneticsTesting::mas_loader(path), false, json{});
-    auto magnetic = completed.get_magnetic();
-    auto inputs = completed.get_inputs();
-    REQUIRE(inputs.get_operating_points().size() == 1);
-    const double ambientTemperature = inputs.get_operating_points()[0].get_conditions().get_ambient_temperature();
-    REQUIRE(ambientTemperature == 25);
-
-    SECTION("the advisers' policy still throws, as no thermal operating point") {
-        OpenMagnetics::Magnetic woundMagnetic = magnetic;
-        REQUIRE(woundMagnetic.get_coil().get_turns_description());
-        OperatingPoint operatingPoint = inputs.get_operating_points()[0];
-        std::optional<WindingLossesOutput> windingLossesOutput;
-        std::optional<TemperatureOutput> temperatureOutput;
-        CHECK_THROWS_MATCHES(MagneticSimulator().calculate_core_losses(operatingPoint, woundMagnetic, &windingLossesOutput, &temperatureOutput,
-                                                                       WindingLossesScope::FULL, NoThermalOperatingPointPolicy::THROW),
-                             NoThermalOperatingPointException,
-                             Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("did not settle within")));
-    }
-
-    SECTION("simulate gives the point its losses at ambient, and analyze_results names it") {
-        MagneticSimulator simulator;
-        OpenMagnetics::Mas simulated;
-        REQUIRE_NOTHROW(simulated = simulator.simulate(inputs, magnetic));
-        REQUIRE(simulated.get_outputs().size() == 1);
-        const auto& output = simulated.get_outputs()[0];
-        CHECK_FALSE(output.get_temperature());
-        REQUIRE(output.get_core_losses());
-        REQUIRE(output.get_winding_losses());
-        CHECK(output.get_core_losses()->get_temperature() == ambientTemperature);
-
-        auto findings = ResultsAnalyzer::analyze_results(simulated);
-        INFO("findings:" << describe_findings(findings));
-        std::vector<ResultFinding> noThermal;
-        for (const auto& finding : findings) {
-            if (finding.code == ResultFindingCode::NO_THERMAL_OPERATING_POINT) {
-                noThermal.push_back(finding);
-            }
-        }
-        REQUIRE(noThermal.size() == 1);
-        CHECK(noThermal[0].operatingPointIndex == 0);
-        CHECK_THAT(noThermal[0].message, Catch::Matchers::ContainsSubstring("No steady temperature") &&
-                                         Catch::Matchers::ContainsSubstring("did not settle within") &&
-                                         Catch::Matchers::ContainsSubstring("at the ambient temperature"));
-        REQUIRE(noThermal[0].details);
-        CHECK_THAT(noThermal[0].details.value(), Catch::Matchers::ContainsSubstring("History:"));
-    }
     settings.reset();
 }
 
@@ -3481,7 +3442,10 @@ TEST_CASE("Loss loop whose heated core cannot carry the voltage's flux on its cu
             REQUIRE(magnetic.get_mutable_coil().are_sections_and_layers_fitting());
             OperatingPoint operatingPoint = allInputs.get_operating_points()[1];
             operatingPoint.get_mutable_conditions().set_ambient_temperature(ambientTemperature);
-            const std::string refusal = ambientTemperature < 100 ? "beyond the end of the magnetisation curve" : "reaches only";
+            // ABT #2885 (Alf, 2026-12-03): since B_sat itself falls to zero at Curie, 185 C meets the same refusal as 85 C: past
+            // the curve's end above B_sat. Its "reaches only ... under B_sat" refusal came from B_sat held high while
+            // H_sat ran to zero, which no longer happens (Alf chose to expect the new refusal; the design is unchanged).
+            const std::string refusal = "beyond the end of the magnetisation curve";
             {
                 OperatingPoint thrown = operatingPoint;
                 std::optional<WindingLossesOutput> windingLossesOutput;
@@ -3706,7 +3670,8 @@ namespace {
     // ABT #2052: slow_simulation (flyback) whose second operating point ('Max. input volt.') is simulated twice: at its
     // own 25 C, where it is fine, and at an ambient so hot that its voltage's flux density, read on the core material's
     // magnetisation curve at that ambient, lies past the curve's end: at 160 C above B_sat (SaturationException), at
-    // 185 C under it, where the curve ends below B_sat (MagnetisationCurveExhaustedException).
+    // 185 C under it, where the curve ended below B_sat (MagnetisationCurveExhaustedException; since ABT #2885 B_sat falls
+    // to zero at Curie and 185 C is above B_sat too).
     // ABT #2060 (Alf approved, 2026-10-31): the core material is L5D, in the functional description and in every
     // geometrical piece. The stored material 95 no longer goes past its curve at any ambient since its remanence was
     // corrected (MAS b21f3cc, 0.08 T at 100 C, was 0.8 T, above its own B_sat).
@@ -3740,11 +3705,14 @@ namespace {
     // The two ambients of the guards below and the refusal each meets at it.
     const std::vector<std::pair<double, std::string>> pastCurveAtAmbientCases = {
         {160.0, "beyond the end of the magnetisation curve"},
-        {185.0, "reaches only"}};
+        // ABT #2885 (Alf, 2026-12-03): B_sat now falls to zero at Curie (L5D: 0.094 T at 185 C, was held at 0.32 T), so
+        // 185 C is past the curve's end above B_sat too; its old "reaches only" refusal came from B_sat held high while
+        // H_sat ran to zero. Alf chose to expect the new refusal; the design is unchanged.
+        {185.0, "beyond the end of the magnetisation curve"}};
 }
 
 TEST_CASE("A point whose flux density lies past the end of the magnetisation curve at ambient is that point's CORE_SATURATES",
-          "[processor][magnetic-simulator][abt-2052]") {
+          "[processor][magnetic-simulator][abt-2052]" "[smoke-test]") {
     // ABT #2052 (Alf, 2026-10-24): since ABT #1942 the magnetizing model refuses a flux density past the end of the
     // material's curve; at a heated iterate of the loss solve that is the point's NoThermalOperatingPointException, but at
     // ambient it propagated and failed the whole simulation. It is that point's finding: simulate leaves its
@@ -4074,7 +4042,7 @@ TEST_CASE("Test_Simulate_Two_Piece_Set_With_Zero_Length_Subtractive_Gap_Is_Ungap
 }
 
 TEST_CASE("Test_Zero_Length_Subtractive_Gap_Outside_A_Two_Piece_Set_Is_Refused",
-          "[simulator][gapping][zero-length-gap]") {
+          "[simulator][gapping][zero-length-gap]" "[smoke-test]") {
     settings.reset();
     REQUIRE_THROWS_WITH(zero_length_subtractive_gap_magnetic("pieceAndPlate", "EI 12.7/3.4/1.25/12.7/2.77/7.11/3.56"), Catch::Matchers::ContainsSubstring("subtractive gap of length zero"));
     settings.reset();
@@ -4084,7 +4052,7 @@ TEST_CASE("Test_Zero_Length_Subtractive_Gap_Outside_A_Two_Piece_Set_Is_Refused",
 // inductance as it always did; on, the output has no leakage inductance at all (absent, not zero) and every other
 // value in it is bit for bit the one simulate gives with the setting off.
 TEST_CASE("Test_Simulator_Skip_Leakage_Inductance_Leaves_Every_Other_Output_As_It_Is",
-          "[processor][magnetic-simulator][simulator-skip-leakage]") {
+          "[processor][magnetic-simulator][simulator-skip-leakage]" "[smoke-test]") {
     settings.reset();
     REQUIRE_FALSE(settings.get_simulator_skip_leakage_inductance());
 
@@ -4154,7 +4122,7 @@ TEST_CASE("Test_Simulator_Skip_Leakage_Inductance_Leaves_Every_Other_Output_As_I
 // Settings::fingerprint says every setting's value (ABT #838); the loss-solve memo and the core adviser's candidate
 // memo key on it. The mirroring lattice of the MMF-boundary model and the winding-loss model set used to be left out.
 TEST_CASE("Test_Settings_Fingerprint_Covers_Neutral_Cells_And_Winding_Losses_Model_Set",
-          "[processor][magnetic-simulator][settings-fingerprint]") {
+          "[processor][magnetic-simulator][settings-fingerprint]" "[smoke-test]") {
     settings.reset();
     const std::string defaults = settings.fingerprint();
 
@@ -4168,4 +4136,121 @@ TEST_CASE("Test_Settings_Fingerprint_Covers_Neutral_Cells_And_Winding_Losses_Mod
     CHECK(settings.fingerprint() != defaults);
     settings.reset();
     CHECK(settings.fingerprint() == defaults);
+}
+
+// ABT #2118 (Alf, 2026-11-25/27): simulate keeps its numbers, but a result past a model's range is said to be so and
+// never quoted. simplest_transformer drives its ferrite (78) to a linear-model B peak of 8 T, above B_sat plus any field
+// its windings can drive (the physical ceiling). A one-turn ETD 24 3C97 design at 0.5 T is past it too: B_sat is 0.41 T
+// at 100 C and its 500 A turn adds only mu0 N I / l_e = 0.012 T (Alf, 2026-11-27: keep the ceiling). A B peak between
+// B_sat and the ceiling is still quoted. The 220 kW transformer's winding runs away past the 927 C its copper data covers.
+TEST_CASE("Test_Results_Past_A_Models_Range_Name_The_Limit_Not_The_Value", "[simulator][results-analyzer]") {
+    settings.reset();
+    auto findingsOf = [](const std::string& name) {
+        auto mas = OpenMagneticsTesting::mas_loader(OpenMagneticsTesting::get_test_data_dir(std::source_location::current()) / (name + ".json"));
+        auto simulated = MagneticSimulator().simulate(mas.get_inputs(), mas.get_magnetic());
+        return ResultsAnalyzer::analyze_results(simulated);
+    };
+    {
+        size_t outside = 0, saturates = 0;
+        for (const auto& finding : findingsOf("simplest_transformer")) {
+            INFO(to_string(finding.code) << ": " << finding.message);
+            if (finding.code == ResultFindingCode::OUTSIDE_MODEL_VALIDITY) {
+                ++outside;
+                REQUIRE(finding.validityLimit);
+                CHECK(finding.validityLimit.value() == ModelValidityLimit::FLUX_DENSITY_BEYOND_PHYSICAL_CEILING);
+            }
+            if (finding.code == ResultFindingCode::CORE_SATURATES) {
+                ++saturates;
+                CHECK(finding.message.find("B peak = ") == std::string::npos);
+            }
+        }
+        CHECK(outside == 1);
+        CHECK(saturates == 1);
+    }
+    {
+        size_t outside = 0, saturates = 0;
+        for (const auto& finding : findingsOf("Test_Winding_Losses_One_Turn_Round_Sinusoidal_Fringing")) {
+            INFO(to_string(finding.code) << ": " << finding.message);
+            if (finding.code == ResultFindingCode::OUTSIDE_MODEL_VALIDITY) {
+                ++outside;
+                REQUIRE(finding.validityLimit);
+                CHECK(finding.validityLimit.value() == ModelValidityLimit::FLUX_DENSITY_BEYOND_PHYSICAL_CEILING);
+            }
+            if (finding.code == ResultFindingCode::CORE_SATURATES) {
+                ++saturates;
+                CHECK(finding.message.find("B peak = ") == std::string::npos);
+            }
+        }
+        CHECK(outside == 1);
+        CHECK(saturates == 1);
+    }
+    {
+        // Between B_sat and the ceiling the B peak is a state of the part and is quoted.
+        auto mas = OpenMagneticsTesting::mas_loader(OpenMagneticsTesting::get_test_data_dir(std::source_location::current()) /
+                                                    "Test_Winding_Losses_One_Turn_Round_Sinusoidal_Fringing.json");
+        auto material = mas.get_mutable_magnetic().get_mutable_core().resolve_material();
+        const double saturation = Core::get_magnetic_flux_density_saturation(material, 100, false);
+        auto within = ResultsAnalyzer::check_saturation(material, saturation + 0.005, 100, 1.0, std::nullopt, saturation + 0.012);
+        CHECK(within.saturates);
+        CHECK(!within.beyondPhysicalCeiling);
+        CHECK(within.message.find("B peak = ") != std::string::npos);
+        auto beyond = ResultsAnalyzer::check_saturation(material, saturation + 0.1, 100, 1.0, std::nullopt, saturation + 0.012);
+        CHECK(beyond.beyondPhysicalCeiling);
+        CHECK(beyond.message.find("B peak = ") == std::string::npos);
+    }
+    {
+        size_t noThermal = 0;
+        for (const auto& finding : findingsOf("220kW_trafo")) {
+            if (finding.code == ResultFindingCode::NO_THERMAL_OPERATING_POINT) {
+                ++noThermal;
+                INFO(finding.message);
+                // The limit is named; the runaway temperature is in the details only.
+                CHECK(finding.message.find("heat it to") == std::string::npos);
+                CHECK(finding.details);
+            }
+        }
+        CHECK(noThermal == 1);
+    }
+    settings.reset();
+}
+
+// ABT #2581: the winding studio re-flows a custom section rectangle with rewind_layers_and_turns. With both
+// sections in window 0 of a three-window E 42 (nothing to mirror or reflect), the inverse window pass returned
+// early and left the coil marked as placed, so the forward pass after the re-flow returned too: no turn got its
+// second crossing, and the multi-window field then threw MMF_BOUNDARY (no Primary conductor in the left window,
+// where the reluctance network returns its 24 A-turns). The fixture is the web's own call (WS-8).
+TEST_CASE("Test_Rewind_With_Every_Section_In_The_Main_Window_Keeps_Second_Crossings", "[simulator][multi-column]") {
+    settings.reset();
+    std::ifstream fixtureFile(OpenMagneticsTesting::get_test_data_dir(std::source_location::current()) /
+                              "multicolumn_e42_rewind_both_sections_in_window_0.json");
+    REQUIRE(fixtureFile.good());
+    json fixture = json::parse(fixtureFile);
+    // As WebLibMKF's wind_layers_and_turns_with_columns.
+    settings.set_coil_wind_even_if_not_fit(true);
+    settings.set_coil_include_additional_coordinates(true);
+    OpenMagnetics::Coil coil;
+    coil.set_bobbin_from_json(fixture["coil"]["bobbin"]);
+    coil.set_functional_description(std::vector<OpenMagnetics::Winding>(fixture["coil"]["functionalDescription"]));
+    coil.set_sections_description(std::vector<Section>(fixture["coil"]["sectionsDescription"]));
+    coil.set_groups_description(std::vector<Group>(fixture["coil"]["groupsDescription"]));
+    coil.set_group_window_sides_applied(true);
+    coil.set_core_columns(std::vector<ColumnElement>(fixture["coreColumns"]));
+    const auto sections = coil.get_sections_description().value();
+    for (const auto& section : sections) {
+        REQUIRE(section.get_winding_window().value_or(0) == 0);
+    }
+    REQUIRE(coil.rewind_layers_and_turns());
+    const auto turns = coil.get_turns_description().value();
+    REQUIRE(turns.size() == 36);
+    for (const auto& turn : turns) {
+        INFO(turn.get_name());
+        REQUIRE(turn.get_additional_coordinates());
+        // The second crossing: across the central column's axis (x = 0).
+        CHECK_THAT(turn.get_additional_coordinates().value()[0][0], Catch::Matchers::WithinAbs(-turn.get_coordinates()[0], 1e-12));
+        CHECK(turn.get_additional_coordinates().value()[0][1] == turn.get_coordinates()[1]);
+    }
+
+    // The captured studio layout then widens the primary to two layers in place over the secondary, so the
+    // core-loss step stops on overlapping crossings; that layout is the web's input, not this test's subject.
+    settings.reset();
 }

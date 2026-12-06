@@ -197,7 +197,23 @@ void applySimulatedLosses(TemperatureConfig& config,
 // Unit Tests for Static Calculation Methods
 //=============================================================================
 
-TEST_CASE("Temperature: Toroidal Core T20 Ten Turns", "[temperature][round-winding-window][smoke-test]") {
+// ABT #1816: the network's core temperature as OMFEM 3D reports it, the core's VOLUME MEAN. The core nodes carry
+// the core loss in proportion to their volume, so weighting each by its loss weights it by its volume.
+// getTemperaturesByComponentType() gives the HOTTEST node of each part, which is not what the reference measures.
+static double networkCoreMeanTemperature(const OpenMagnetics::Temperature& temp) {
+    double weighted = 0, weights = 0;
+    for (const auto& node : temp.getNodes()) {
+        const auto name = std::string(magic_enum::enum_name(node.part));
+        if (name.rfind("CORE", 0) != 0) continue;
+        REQUIRE(node.powerDissipation > 0);
+        weighted += node.temperature * node.powerDissipation;
+        weights += node.powerDissipation;
+    }
+    REQUIRE(weights > 0);
+    return weighted / weights;
+}
+
+TEST_CASE("Temperature: Toroidal Core T20 Ten Turns", "[temperature][round-winding-window]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "T 20/10/7";
@@ -305,7 +321,7 @@ TEST_CASE("Temperature: Larger Toroidal Core Two Windings", "[temperature][round
     
 }
 
-TEST_CASE("Temperature: T36 Two Windings Schematic Only", "[temperature][round-winding-window][smoke-test]") {
+TEST_CASE("Temperature: T36 Two Windings Schematic Only", "[temperature][round-winding-window]") {
     std::vector<int64_t> numberTurns({20, 10});
     std::vector<int64_t> numberParallels({1, 1});
     std::string shapeName = "T 36/23/15";
@@ -363,7 +379,7 @@ TEST_CASE("Temperature: T36 Two Windings Schematic Only", "[temperature][round-w
     file.close();
 }
 
-TEST_CASE("Temperature: T20 Two Windings Quadrant Visualization", "[temperature][round-winding-window][smoke-test]") {
+TEST_CASE("Temperature: T20 Two Windings Quadrant Visualization", "[temperature][round-winding-window]") {
     std::vector<int64_t> numberTurns({5, 5});
     std::vector<int64_t> numberParallels({1, 1});
     std::string shapeName = "T 20/10/7";
@@ -420,7 +436,7 @@ TEST_CASE("Temperature: T20 Two Windings Quadrant Visualization", "[temperature]
     REQUIRE(temp.getResistances().size() > 0);
 }
 
-TEST_CASE("Temperature: Toroidal Quadrant Visualization", "[temperature][round-winding-window][smoke-test]") {
+TEST_CASE("Temperature: Toroidal Quadrant Visualization", "[temperature][round-winding-window]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "T 20/10/7";
@@ -466,7 +482,7 @@ TEST_CASE("Temperature: Toroidal Quadrant Visualization", "[temperature][round-w
 // Additional Core Type Tests
 //=============================================================================
 
-TEST_CASE("Temperature: ETD Core", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: ETD Core", "[temperature]") {
     std::vector<int64_t> numberTurns({15});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "ETD 39/20/13";
@@ -511,7 +527,7 @@ TEST_CASE("Temperature: ETD Core", "[temperature][smoke-test]") {
     REQUIRE(result.totalThermalResistance < 200.0);
 }
 
-TEST_CASE("Temperature: E Core", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: E Core", "[temperature]") {
     std::vector<int64_t> numberTurns({20});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "E 42/21/15";
@@ -559,7 +575,7 @@ TEST_CASE("Temperature: E Core", "[temperature][smoke-test]") {
     REQUIRE(result.totalThermalResistance > 0.1);
 }
 
-TEST_CASE("Temperature: Multi-Winding", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Multi-Winding", "[temperature]") {
     std::vector<int64_t> numberTurns({20, 10, 15});
     std::vector<int64_t> numberParallels({1, 1, 1});
     std::string shapeName = "T 36/23/15";
@@ -600,7 +616,7 @@ TEST_CASE("Temperature: Multi-Winding", "[temperature][smoke-test]") {
     REQUIRE(result.maximumTemperature > config.ambientTemperature);
 }
 
-TEST_CASE("Temperature: Ambient Temperature Effect", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Ambient Temperature Effect", "[temperature]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "T 20/10/7";
@@ -704,7 +720,7 @@ TEST_CASE("Temperature: Ambient Temperature Effect", "[temperature][smoke-test]"
     CHECK(ratio > 1.0 / maximumConductanceGrowth);
 }
 
-TEST_CASE("Temperature: Loss Variation", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Loss Variation", "[temperature]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "T 20/10/7";
@@ -763,7 +779,7 @@ TEST_CASE("Temperature: Loss Variation", "[temperature][smoke-test]") {
     REQUIRE(deltaT2 > 5.0 * deltaT1);
 }
 
-TEST_CASE("Temperature: Radiation Effect", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Radiation Effect", "[temperature]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "T 20/10/7";
@@ -819,7 +835,7 @@ TEST_CASE("Temperature: Radiation Effect", "[temperature][smoke-test]") {
     REQUIRE(result2.totalThermalResistance <= result1.totalThermalResistance + 0.01);
 }
 
-TEST_CASE("Temperature: Segment Count", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Segment Count", "[temperature]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "T 20/10/7";
@@ -875,7 +891,7 @@ TEST_CASE("Temperature: Segment Count", "[temperature][smoke-test]") {
                  Catch::Matchers::WithinRel(result1.totalThermalResistance, 0.15));
 }
 
-TEST_CASE("Temperature: Node Access", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Node Access", "[temperature]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "T 20/10/7";
@@ -935,7 +951,7 @@ TEST_CASE("Temperature: Node Access", "[temperature][smoke-test]") {
     }
 }
 
-TEST_CASE("Temperature: Bulk Resistance", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Bulk Resistance", "[temperature]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "T 20/10/7";
@@ -1003,7 +1019,7 @@ TEST_CASE("Temperature: Bulk Resistance", "[temperature][smoke-test]") {
     REQUIRE(result.totalThermalResistance < 150.0);  // Increased from 100 due to reduced convection
 }
 
-TEST_CASE("Temperature: Failure paths fail loudly", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Failure paths fail loudly", "[temperature]") {
     // Accessors/solver must throw on bad input rather than silently return a sentinel
     // (the pre-review behaviour was zeros/garbage on degenerate input).
     std::vector<int64_t> numberTurns({10});
@@ -1034,7 +1050,7 @@ TEST_CASE("Temperature: Failure paths fail loudly", "[temperature][smoke-test]")
     REQUIRE(t >= config.ambientTemperature - 0.001);
 }
 
-TEST_CASE("Temperature: Forced vs Natural Convection", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Forced vs Natural Convection", "[temperature]") {
     std::vector<int64_t> numberTurns({15});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "ETD 39/20/13";
@@ -1084,7 +1100,7 @@ TEST_CASE("Temperature: Forced vs Natural Convection", "[temperature][smoke-test
     REQUIRE(forcedResult.totalThermalResistance < naturalResult.totalThermalResistance);
 }
 
-TEST_CASE("Temperature: Convergence Test", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Convergence Test", "[temperature]") {
     std::vector<int64_t> numberTurns({20});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "ETD 44/22/15";
@@ -1120,7 +1136,7 @@ TEST_CASE("Temperature: Convergence Test", "[temperature][smoke-test]") {
     REQUIRE(result.totalThermalResistance > 0.1);
 }
 
-TEST_CASE("Temperature: Very High Losses", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Very High Losses", "[temperature]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "ETD 29/16/10";
@@ -1168,7 +1184,91 @@ TEST_CASE("Temperature: Very High Losses", "[temperature][smoke-test]") {
 // 0.188 T. The map: 13.9 W at -40 C -> 259 C; 2.93 W at 60 C -> 54.7 C; fixed point between 55 and
 // 60 C with slope -1.35. With the step halving disabled, simulate() throws after 100 iterations for
 // every level from 0.24 to 0.40 of B_sat; with it, this level settles at 58.0 C with 3.04 W.
-TEST_CASE("Temperature: simulate settles an oscillating loss-temperature loop", "[temperature][smoke-test]") {
+// ABT #1816: a bobbin flange faces the room only where the core does not cover it, i.e. outside the core's plan
+// footprint (core width x depth, from the column reaching furthest back). On an E core the footprint is as deep
+// as the column, so the covered share of a wrap is its two runs along the column depth: 2 x depth / wrap. An EP
+// is deeper than its column and open at the front: on EP 17 only the arc of the wrap past the front edge is
+// outside, (pi - 2 asin(front / r)) / (2 pi) of a circle of radius r. The flange's room-facing outer face is that
+// share of its annulus (window width x the wrap at mid-window). 8c9b2456 gave EP 17's flanges the E-core share
+// (0.64 of the annulus instead of 0.30), and the network ran 13 % cold on the turns against OMFEM 3D.
+static double flangeTopOverhangArea(const OpenMagnetics::Temperature& temp) {
+    const auto& nodes = temp.getNodes();
+    double area = 0; int found = 0;
+    for (const auto& r : temp.getResistances()) {
+        if (r.orientation != OpenMagnetics::SurfaceOrientation::HORIZONTAL_TOP) continue;
+        if (r.type != OpenMagnetics::HeatTransferType::NATURAL_CONVECTION) continue;
+        if (nodes[r.nodeFromId].part != OpenMagnetics::ThermalNodePartType::BOBBIN_TOP_YOKE) continue;
+        if (nodes[r.nodeToId].part != OpenMagnetics::ThermalNodePartType::AMBIENT) continue;
+        area += r.area; ++found;
+    }
+    REQUIRE(found == 1);
+    return area;
+}
+
+TEST_CASE("Temperature: a flange faces the room only outside the core's footprint", "[temperature]") {
+    SECTION("EP 17: the core encloses the wrap except past its open front") {
+        auto mas = OpenMagneticsTesting::mas_loader(
+            OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "simple_inductor.json"));
+        auto magnetic = OpenMagnetics::magnetic_autocomplete(mas.get_magnetic());
+        REQUIRE(magnetic.get_core().get_shape_family() == MAS::CoreShapeFamily::EP);
+        auto outputs = mas.get_outputs();
+        REQUIRE(!outputs.empty());
+        TemperatureConfig config;
+        config.ambientTemperature = 25;
+        config.coreLosses = outputs[0].get_core_losses()->get_core_losses();
+        config.windingLosses = outputs[0].get_winding_losses()->get_winding_losses();
+        config.windingLossesOutput = outputs[0].get_winding_losses().value();
+        config.plotSchematic = false;
+        Temperature temp(magnetic, config);
+        REQUIRE(temp.calculateTemperatures().converged);   // the network is built by the solve
+
+        auto processed = magnetic.get_core().get_processed_description().value();
+        double back = 1e9;
+        for (const auto& c : processed.get_columns()) back = std::min(back, c.get_coordinates()[2] - c.get_depth() / 2.0);
+        const double front = back + processed.get_depth();
+        auto bobbin = std::get<OpenMagnetics::Bobbin>(magnetic.get_coil().get_bobbin()).get_processed_description().value();
+        REQUIRE(bobbin.get_column_shape() == MAS::ColumnShape::ROUND);
+        const auto window = bobbin.get_winding_windows()[0];
+        const double mid = window.get_coordinates().value()[0], width = window.get_width().value();
+        REQUIRE(mid > front);                              // the wrap reaches past the open front
+        REQUIRE(mid < processed.get_width() / 2.0);        // and stays inside the core's width
+        const double outside = (std::numbers::pi - 2.0 * std::asin(front / mid)) / (2.0 * std::numbers::pi);
+        const double expected = outside * width * 2.0 * std::numbers::pi * mid;
+        INFO("EP 17 room-facing share of the flange " << outside);
+        CHECK_THAT(flangeTopOverhangArea(temp), Catch::Matchers::WithinRel(expected, 1e-9));
+    }
+    SECTION("E 25/13/7: the core covers the two runs along the column depth") {
+        auto mas = OpenMagneticsTesting::mas_loader(OpenMagneticsTesting::get_test_data_path(
+            std::source_location::current(), "concentric_flyback_rectangular_column.json"));
+        auto magnetic = OpenMagnetics::magnetic_autocomplete(mas.get_magnetic());
+        std::ifstream recorded(OpenMagneticsTesting::get_test_data_path(
+            std::source_location::current(), "concentric_flyback_rectangular_column_max_input_voltage_outputs.json"));
+        REQUIRE(recorded.good());
+        MAS::Outputs outputs(json::parse(recorded));
+        TemperatureConfig config;
+        config.ambientTemperature = 25;
+        config.coreLosses = outputs.get_core_losses()->get_core_losses();
+        config.windingLosses = outputs.get_winding_losses()->get_winding_losses();
+        config.windingLossesOutput = outputs.get_winding_losses().value();
+        config.plotSchematic = false;
+        Temperature temp(magnetic, config);
+        REQUIRE(temp.calculateTemperatures().converged);   // the network is built by the solve
+
+        auto core = magnetic.get_core();   // a copy: the column lookup is not const
+        auto column = core.find_closest_column_by_coordinates({0, 0, 0});
+        auto bobbin = std::get<OpenMagnetics::Bobbin>(magnetic.get_coil().get_bobbin()).get_processed_description().value();
+        REQUIRE(bobbin.get_column_shape() == MAS::ColumnShape::RECTANGULAR);
+        const double hw = bobbin.get_column_width().value(), hd = bobbin.get_column_depth();
+        const auto window = bobbin.get_winding_windows()[0];
+        const double mid = window.get_coordinates().value()[0], width = window.get_width().value();
+        const double wrap = 4.0 * hd + 4.0 * hw + 2.0 * std::numbers::pi * (mid - hw);
+        const double expected = (1.0 - 2.0 * column.get_depth() / wrap) * width * wrap;
+        CHECK_THAT(flangeTopOverhangArea(temp), Catch::Matchers::WithinRel(expected, 1e-9));
+    }
+}
+
+
+TEST_CASE("Temperature: simulate settles an oscillating loss-temperature loop", "[temperature]") {
     const int64_t turns = 10;
     const double ambientTemperature = -40.0;
     const double frequency = 100000.0;
@@ -1205,9 +1305,11 @@ TEST_CASE("Temperature: simulate settles an oscillating loss-temperature loop", 
     auto network = Temperature(magnetic, config).calculateTemperatures();
     REQUIRE(network.maximumCoreTemperature);
     CAPTURE(publishedCoreTemperature, network.maximumCoreTemperature.value(), output.get_core_losses()->get_core_losses());
-    // The operating point is the map's fixed point, which lies between 55 and 60 C.
-    CHECK(publishedCoreTemperature > 55.0 - OpenMagnetics::MagneticSimulator::kOperatingTemperatureTolerance);
-    CHECK(publishedCoreTemperature < 60.0 + OpenMagnetics::MagneticSimulator::kOperatingTemperatureTolerance);
+    // The operating point is the map's fixed point, which lies between 50 and 55 C. ABT #1816 (Alf 2026-12-01,
+    // "Re-pin the band"): it was 55-60 C before the network cooled the bobbin flanges' overhang and the wraps'
+    // corners to the room; it settles at 51.7 C since.
+    CHECK(publishedCoreTemperature > 50.0 - OpenMagnetics::MagneticSimulator::kOperatingTemperatureTolerance);
+    CHECK(publishedCoreTemperature < 55.0 + OpenMagnetics::MagneticSimulator::kOperatingTemperatureTolerance);
     CHECK(std::fabs(publishedCoreTemperature - network.maximumCoreTemperature.value()) <
           OpenMagnetics::MagneticSimulator::kOperatingTemperatureTolerance);
     auto excitation = operatingPoint.get_excitations_per_winding()[0];
@@ -1220,7 +1322,7 @@ TEST_CASE("Temperature: simulate settles an oscillating loss-temperature loop", 
         OpenMagnetics::CoreLosses().calculate_core_losses(magnetic.get_core(), excitation, publishedCoreTemperature).get_core_losses(), 1e-9));
 }
 
-TEST_CASE("Temperature: Very Small Core", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Very Small Core", "[temperature]") {
     std::vector<int64_t> numberTurns({5});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "E 13/7/4";
@@ -1255,7 +1357,7 @@ TEST_CASE("Temperature: Very Small Core", "[temperature][smoke-test]") {
     REQUIRE(result.totalThermalResistance > 10.0);
 }
 
-TEST_CASE("Temperature: Maniktala Formula Comparison", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Maniktala Formula Comparison", "[temperature]") {
     std::vector<std::tuple<std::string, double, double>> cores = {
         {"ETD 29/16/10", 5.47, 0.5},
         {"ETD 34/17/11", 7.64, 0.7},
@@ -1306,7 +1408,7 @@ TEST_CASE("Temperature: Maniktala Formula Comparison", "[temperature][smoke-test
     }
 }
 
-TEST_CASE("Temperature: PQ Core", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: PQ Core", "[temperature]") {
     std::vector<int64_t> numberTurns({18});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "PQ 26/25";
@@ -1342,7 +1444,7 @@ TEST_CASE("Temperature: PQ Core", "[temperature][smoke-test]") {
     REQUIRE(result.totalThermalResistance < 50.0);
 }
 
-TEST_CASE("Temperature: Four Winding Transformer", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Four Winding Transformer", "[temperature]") {
     std::vector<int64_t> numberTurns({24, 12, 8, 6});
     std::vector<int64_t> numberParallels({1, 1, 1, 1});
     std::string shapeName = "T 36/23/15";
@@ -1383,7 +1485,7 @@ TEST_CASE("Temperature: Four Winding Transformer", "[temperature][smoke-test]") 
     REQUIRE(result.maximumTemperature > config.ambientTemperature);
 }
 
-TEST_CASE("Temperature: Zero Losses Baseline", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Zero Losses Baseline", "[temperature]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "ETD 49/25/16";
@@ -1419,7 +1521,7 @@ TEST_CASE("Temperature: Zero Losses Baseline", "[temperature][smoke-test]") {
                  Catch::Matchers::WithinAbs(config.ambientTemperature, 0.5));
 }
 
-TEST_CASE("Temperature: Linear Scaling Validation", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Linear Scaling Validation", "[temperature]") {
     std::vector<int64_t> numberTurns({20});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "ETD 49/25/16";
@@ -1505,7 +1607,7 @@ TEST_CASE("Temperature: Linear Scaling Validation", "[temperature][smoke-test]")
     }
 }
 
-TEST_CASE("Temperature: U Core", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: U Core", "[temperature]") {
     std::vector<int64_t> numberTurns({15});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "U 93/76/30";
@@ -1543,7 +1645,7 @@ TEST_CASE("Temperature: U Core", "[temperature][smoke-test]") {
     REQUIRE(result.totalThermalResistance > 0.1);
 }
 
-TEST_CASE("Temperature: RM Core", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: RM Core", "[temperature]") {
     std::vector<int64_t> numberTurns({12});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "RM 8";
@@ -1584,7 +1686,7 @@ TEST_CASE("Temperature: RM Core", "[temperature][smoke-test]") {
 // Phase 2: Turn Node Tests
 // =============================================================================
 
-TEST_CASE("Temperature: Winding Losses Only", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Winding Losses Only", "[temperature]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "T 20/10/7";
@@ -1682,7 +1784,7 @@ TEST_CASE("Temperature: Temperature at Point", "[temperature][smoke-test]") {
     }
 }
 
-TEST_CASE("Temperature: Per-Turn Temperature Model", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Per-Turn Temperature Model", "[temperature]") {
     std::vector<int64_t> numberTurns({20});  // More turns to see gradient
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "T 36/23/15";
@@ -1741,7 +1843,7 @@ TEST_CASE("Temperature: Per-Turn Temperature Model", "[temperature][smoke-test]"
 // Planar Core Tests
 // =============================================================================
 
-TEST_CASE("Temperature: Planar Core ER", "[temperature][planar][smoke-test]") {
+TEST_CASE("Temperature: Planar Core ER", "[temperature][planar]") {
     std::vector<int64_t> numberTurns({8, 4});
     std::vector<int64_t> numberParallels({1, 1});
     std::string shapeName = "ER 28/14";  // Using a common ER size
@@ -1777,7 +1879,7 @@ TEST_CASE("Temperature: Planar Core ER", "[temperature][planar][smoke-test]") {
     REQUIRE(result.totalThermalResistance > 3.0);  // Lowered from 5.0 due to improved concentric core connections
 }
 
-TEST_CASE("Temperature: Planar Core Three Windings", "[temperature][planar][smoke-test]") {
+TEST_CASE("Temperature: Planar Core Three Windings", "[temperature][planar]") {
     std::vector<int64_t> numberTurns({12, 6, 4});
     std::vector<int64_t> numberParallels({1, 1, 1});
     std::string shapeName = "ER 28/14";
@@ -1817,7 +1919,7 @@ TEST_CASE("Temperature: Planar Core Three Windings", "[temperature][planar][smok
 // Paper Validation Tests
 // =============================================================================
 
-TEST_CASE("Temperature: Van den Bossche E42 Validation", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Van den Bossche E42 Validation", "[temperature]") {
     // Reference: Van den Bossche & Valchev - E42 core thermal resistance ~10-14 K/W
     std::vector<int64_t> numberTurns({15});
     std::vector<int64_t> numberParallels({1});
@@ -1888,7 +1990,7 @@ TEST_CASE("Temperature: Van den Bossche E42 Validation", "[temperature][smoke-te
     }
 }
 
-TEST_CASE("Temperature: Power-Temperature Linearity", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Power-Temperature Linearity", "[temperature]") {
     // Reference: Dey et al. 2021 - Temperature rise scales linearly with power
     std::vector<int64_t> numberTurns({20});
     std::vector<int64_t> numberParallels({1});
@@ -1957,7 +2059,7 @@ TEST_CASE("Temperature: Power-Temperature Linearity", "[temperature][smoke-test]
     }
 }
 
-TEST_CASE("Temperature: Core Internal Gradient", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Core Internal Gradient", "[temperature]") {
     // Reference: Salinas thesis - ferrite conductivity gives small internal gradients
     std::vector<int64_t> numberTurns({15});
     std::vector<int64_t> numberParallels({1});
@@ -2022,7 +2124,7 @@ TEST_CASE("Temperature: Core Internal Gradient", "[temperature][smoke-test]") {
     REQUIRE(internalGradient < 50.0);
 }
 
-TEST_CASE("Temperature: Detailed Loss Distribution", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Detailed Loss Distribution", "[temperature]") {
     std::vector<int64_t> numberTurns({25, 12});
     std::vector<int64_t> numberParallels({1, 1});
     std::string shapeName = "E 55/28/21";
@@ -2067,7 +2169,7 @@ TEST_CASE("Temperature: Detailed Loss Distribution", "[temperature][smoke-test]"
     REQUIRE(turnNodeCount > 0);
 }
 
-TEST_CASE("Temperature: Three Winding Transformer", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: Three Winding Transformer", "[temperature]") {
     std::vector<int64_t> numberTurns({15, 8, 5});
     std::vector<int64_t> numberParallels({1, 1, 1});
     std::string shapeName = "ETD 39";
@@ -2173,7 +2275,7 @@ TEST_CASE("Temperature: Toroidal Inductor Rectangular Wires", "[temperature][rou
     }
 }
 
-TEST_CASE("Temperature Class: Toroidal Core T20", "[temperature][round-winding-window][smoke-test]") {
+TEST_CASE("Temperature Class: Toroidal Core T20", "[temperature][round-winding-window]") {
     // Create toroidal magnetic using standard test utilities
     std::string shapeName = "T 20/10/7";
     
@@ -2237,7 +2339,7 @@ TEST_CASE("Temperature Class: Toroidal Core T20", "[temperature][round-winding-w
     
 }
 
-TEST_CASE("Temperature: Toroidal Inductor Round Wire Multilayer", "[temperature][round-winding-window][smoke-test]") {
+TEST_CASE("Temperature: Toroidal Inductor Round Wire Multilayer", "[temperature][round-winding-window]") {
     auto jsonPath = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "toroidal_inductor_round_wire_multilayer.json");
     auto mas = OpenMagneticsTesting::mas_loader(jsonPath);
     
@@ -2347,7 +2449,7 @@ TEST_CASE("Temperature: Toroidal Inductor Round Wire Multilayer", "[temperature]
     }
 }
 
-TEST_CASE("Temperature: Concentric Round Wire Spread Multilayer", "[temperature][rectangular-winding-window][smoke-test]") {
+TEST_CASE("Temperature: Concentric Round Wire Spread Multilayer", "[temperature][rectangular-winding-window]") {
     auto jsonPath = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "concentric_round_wire_spread_multilayer.json");
     auto mas = OpenMagneticsTesting::mas_loader(jsonPath);
     
@@ -2383,7 +2485,7 @@ TEST_CASE("Temperature: Concentric Round Wire Spread Multilayer", "[temperature]
     REQUIRE(result.totalThermalResistance > 0.0);
 }
 
-TEST_CASE("Temperature: Concentric Round Wire Centered Multilayer", "[temperature][rectangular-winding-window][smoke-test]") {
+TEST_CASE("Temperature: Concentric Round Wire Centered Multilayer", "[temperature][rectangular-winding-window]") {
     auto jsonPath = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "concentric_round_wire_centered_multilayer.json");
     auto mas = OpenMagneticsTesting::mas_loader(jsonPath);
     
@@ -2419,7 +2521,7 @@ TEST_CASE("Temperature: Concentric Round Wire Centered Multilayer", "[temperatur
     REQUIRE(result.totalThermalResistance > 0.0);
 }
 
-TEST_CASE("Temperature: Concentric Round Wire Full Layer", "[temperature][rectangular-winding-window][smoke-test]") {
+TEST_CASE("Temperature: Concentric Round Wire Full Layer", "[temperature][rectangular-winding-window]") {
     auto jsonPath = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "concentric_round_wire_full_layer.json");
     auto mas = OpenMagneticsTesting::mas_loader(jsonPath);
     
@@ -2455,7 +2557,7 @@ TEST_CASE("Temperature: Concentric Round Wire Full Layer", "[temperature][rectan
     REQUIRE(result.totalThermalResistance > 0.0);
 }
 
-TEST_CASE("Temperature: Concentric Round Wire Simple", "[temperature][rectangular-winding-window][smoke-test]") {
+TEST_CASE("Temperature: Concentric Round Wire Simple", "[temperature][rectangular-winding-window]") {
     auto jsonPath = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "concentric_round_wire_simple.json");
     auto mas = OpenMagneticsTesting::mas_loader(jsonPath);
     
@@ -2526,7 +2628,7 @@ TEST_CASE("Temperature: Concentric Planar Inductor", "[temperature][planar][conc
     REQUIRE(result.totalThermalResistance > 0.0);
 }
 
-TEST_CASE("Temperature: Planar Transformer Complex", "[temperature][planar][transformer][smoke-test]") {
+TEST_CASE("Temperature: Planar Transformer Complex", "[temperature][planar][transformer]") {
     auto jsonPath = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "planar_transformer_complex.json");
     auto mas = OpenMagneticsTesting::mas_loader(jsonPath);
 
@@ -2561,7 +2663,7 @@ TEST_CASE("Temperature: Planar Transformer Complex", "[temperature][planar][tran
     REQUIRE(result.totalThermalResistance > 0.0);
 }
 
-TEST_CASE("Temperature: Concentric Litz and Foil", "[temperature][concentric][litz][foil][smoke-test]") {
+TEST_CASE("Temperature: Concentric Litz and Foil", "[temperature][concentric][litz][foil]") {
     auto jsonPath = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "concentric_litz_foil.json");
     auto mas = OpenMagneticsTesting::mas_loader(jsonPath);
 
@@ -2596,7 +2698,7 @@ TEST_CASE("Temperature: Concentric Litz and Foil", "[temperature][concentric][li
     REQUIRE(result.totalThermalResistance > 0.0);
 }
 
-TEST_CASE("Temperature: Concentric with Insulation Layers", "[temperature][rectangular-winding-window][smoke-test]") {
+TEST_CASE("Temperature: Concentric with Insulation Layers", "[temperature][rectangular-winding-window]") {
     // Load the test file with insulation layers
     std::filesystem::path testFile = std::filesystem::path(__FILE__).parent_path() / "testData" / "concentric_round_wire_insulation_layers.json";
     
@@ -2663,7 +2765,7 @@ TEST_CASE("Temperature: Concentric with Insulation Layers", "[temperature][recta
     REQUIRE(insulationNodeCount > 0);  // Should have created insulation layer nodes
 }
 
-TEST_CASE("Temperature: Concentric with Insulation Layers and Forced Convection", "[temperature][rectangular-winding-window][cooling][smoke-test]") {
+TEST_CASE("Temperature: Concentric with Insulation Layers and Forced Convection", "[temperature][rectangular-winding-window][cooling]") {
     // Load the test file with insulation layers
     std::filesystem::path testFile = std::filesystem::path(__FILE__).parent_path() / "testData" / "concentric_round_wire_insulation_layers.json";
     
@@ -2751,7 +2853,7 @@ TEST_CASE("Temperature: Concentric with Insulation Layers and Forced Convection"
     REQUIRE(insulationNodeCount > 0);  // Should have created insulation layer nodes
 }
 
-TEST_CASE("Temperature: Toroidal with Insulation Layers", "[temperature][round-winding-window][smoke-test]") {
+TEST_CASE("Temperature: Toroidal with Insulation Layers", "[temperature][round-winding-window]") {
     // Load the toroidal inductor with insulation layers test data
     std::filesystem::path testFile = std::filesystem::path(__FILE__).parent_path() 
         / "testData" / "toroidal_inductor_round_wire_multilayer_with_insulation.json";
@@ -2846,7 +2948,7 @@ TEST_CASE("Temperature: Toroidal with Insulation Layers", "[temperature][round-w
     REQUIRE(foundOuterLayer);
 }
 
-TEST_CASE("Temperature: Concentric Simple Insulation Layers Schematic", "[temperature][rectangular-winding-window][smoke-test]") {
+TEST_CASE("Temperature: Concentric Simple Insulation Layers Schematic", "[temperature][rectangular-winding-window]") {
     // Load the simple concentric insulation layers test data
     std::filesystem::path testFile = std::filesystem::path(__FILE__).parent_path() 
         / "testData" / "concentric_round_wire_insulation_layers_simple.json";
@@ -2979,7 +3081,7 @@ TEST_CASE("Temperature: Forced Convection Cooling", "[temperature][cooling][smok
     REQUIRE(resultForced.converged);
 }
 
-TEST_CASE("Temperature: Heatsink Cooling", "[temperature][cooling][smoke-test]") {
+TEST_CASE("Temperature: Heatsink Cooling", "[temperature][cooling]") {
     // Use existing concentric test file (heatsink works best on concentric cores)
     auto jsonPath = OpenMagneticsTesting::get_test_data_path(
         std::source_location::current(), "concentric_round_wire_simple.json");
@@ -3032,7 +3134,7 @@ TEST_CASE("Temperature: Heatsink Cooling", "[temperature][cooling][smoke-test]")
     REQUIRE(result.maximumTemperature > config.ambientTemperature);
 }
 
-TEST_CASE("Temperature: Cold Plate Cooling", "[temperature][cooling][smoke-test]") {
+TEST_CASE("Temperature: Cold Plate Cooling", "[temperature][cooling]") {
     // Use toroidal test file (cold plate works on both core types)
     auto jsonPath = OpenMagneticsTesting::get_test_data_path(
         std::source_location::current(), "toroidal_inductor_round_wire_multilayer.json");
@@ -3146,7 +3248,7 @@ TEST_CASE("Temperature: cold plate reads the interface resistance without a thic
 
 // ABT #1611 (Alf 2026-10-24): only the face touching the plate conducts into it, and a plate or a
 // heatsink without its interface resistance is an error, not a silent 0.5 K/W.
-TEST_CASE("Temperature: a cold plate conducts through the face touching it, and needs its interface resistance", "[temperature][cooling][abt-1611]") {
+TEST_CASE("Temperature: a cold plate conducts through the face touching it, and needs its interface resistance", "[temperature][cooling][abt-1611]" "[smoke-test]") {
     auto jsonPath = OpenMagneticsTesting::get_test_data_path(
         std::source_location::current(), "toroidal_inductor_round_wire_multilayer.json");
     auto mas = OpenMagneticsTesting::mas_loader(jsonPath);
@@ -3270,7 +3372,7 @@ TEST_CASE("Temperature: Cooling Utils Type Detection", "[temperature][cooling][s
     REQUIRE(h_mixed < 51.0);  // But natural should add a small amount
 }
 
-TEST_CASE("Temperature: 220kW Transformer", "[temperature][transformer][smoke-test][abt-1855][abt-1876]") {
+TEST_CASE("Temperature: 220kW Transformer", "[temperature][transformer][abt-1855][abt-1876]") {
     auto jsonPath = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "220kW_trafo.json");
     auto mas = OpenMagneticsTesting::mas_loader(jsonPath);
 
@@ -3339,7 +3441,7 @@ TEST_CASE("Temperature: 220kW Transformer", "[temperature][transformer][smoke-te
     CHECK(runawayFindings == simulated.get_outputs().size());
 }
 
-TEST_CASE("Temperature: PQ Single Turn Quadrant Surface Areas", "[temperature][concentric][geometry][smoke-test]") {
+TEST_CASE("Temperature: PQ Single Turn Quadrant Surface Areas", "[temperature][concentric][geometry]") {
     // Create a PQ core with just one turn to verify quadrant surface areas
     // PQ cores have round columns, so turn length = 2*pi*r at each face's radial position
     std::vector<int64_t> numberTurns({1});
@@ -3421,7 +3523,7 @@ TEST_CASE("Temperature: PQ Single Turn Quadrant Surface Areas", "[temperature][c
     REQUIRE(leftArea < rightArea);
 }
 
-TEST_CASE("Temperature: Toroidal Single Turn Quadrant Surface Areas", "[temperature][toroidal][geometry][smoke-test]") {
+TEST_CASE("Temperature: Toroidal Single Turn Quadrant Surface Areas", "[temperature][toroidal][geometry]") {
     // Create a toroidal core with one turn to verify quadrant surface areas
     // Toroidal cores always have round columns: turn length = 2*pi*r
     std::vector<int64_t> numberTurns({1});
@@ -3510,7 +3612,7 @@ TEST_CASE("Temperature: Toroidal Single Turn Quadrant Surface Areas", "[temperat
     REQUIRE(innerArea < outerArea);
 }
 
-TEST_CASE("Temperature: Planar Single Turn Quadrant Surface Areas", "[temperature][planar][geometry][smoke-test]") {
+TEST_CASE("Temperature: Planar Single Turn Quadrant Surface Areas", "[temperature][planar][geometry]") {
     // Create a planar core (ER) with one turn to verify quadrant surface areas
     // Planar cores are concentric with round columns
     std::vector<int64_t> numberTurns({1});
@@ -3784,12 +3886,19 @@ TEST_CASE("Temperature: concentric_flyback_rectangular_column", "[temperature][s
     auto tempsByType = temp.getTemperaturesByComponentType();
     auto tempsPerTurn = temp.getTemperaturePerTurn();
     
-    SECTION("Core temperature validation against Icepak") {
-        // Icepak core temperatures from solution overview
-        // core_0: 388.43°C (from Icepak)
-        // core_1: 484.58°C (from Icepak)
-        REQUIRE(tempsByType.at("core") <= 605.73); // Max Icepak: 484.58°C + 25% tolerance
-        REQUIRE(tempsByType.at("core") >= 363.44); // Min Icepak: 484.58°C - 25% tolerance
+    SECTION("Core temperature validation against OMFEM 3D") {
+        // REFERENCE: OMFEM's 3D thermal model on this design's own closed-turn mesh, fed the same recorded
+        // losses (ABT #1475/#1816, Alf 2026-12-01: "Pin now, +/-10 %, red"): per-face natural convection by
+        // MKF's law, radiation, still air with MKF's air law plus radiation across each pocket's gap, and
+        // per-pocket Elenbaas deciding which air flows (OMFEM_THERMAL_GAP=0.008, UP=0,1,0, k_core 4.25), WITH the
+        // design's bobbin (k 0.2 W/mK: PET, the material MKF resolves for a bobbin that names none). The mesh has the
+        // bobbin since ABT #2701 (a round turn resting on the bobbin sits in a 1 um seat; accessories on, the
+        // bobbin-less mesh's conductor target). Alf 2026-12-01: re-pinned from the bobbin-less values of 010a367a.
+        // Core mean 307.33 C. The Icepak numbers this used to check, kept for the record:
+        // core_0 388.43 C, core_1 484.58 C (Icepak, Student Version), bracketed at 363.44..605.73 (+/-25 %).
+        // ABT #1816 (Alf 2026-12-01, "Mean vs mean"): the network's core volume mean against OMFEM's; this compared
+        // the network's hottest core node with OMFEM's mean.
+        CHECK_THAT(networkCoreMeanTemperature(temp), Catch::Matchers::WithinRel(307.33, 0.10));
     }
     
     SECTION("Bobbin temperature validation against Icepak") {
@@ -3798,32 +3907,26 @@ TEST_CASE("Temperature: concentric_flyback_rectangular_column", "[temperature][s
         }
     }
     
-    SECTION("Individual turn temperatures from Icepak export") {
-        // ABT #838: these lookups used the key "Turn_W0_Turn_N" (and, after a botched
-        // find-and-replace, "Turn_Wecondary_0_Warallel_0_Turn_0"), which getTemperaturePerTurn
-        // never emits -- its keys are "<winding> parallel <p> turn <n>". Every assertion sat
-        // behind an `if (find(...) != end())` that was never true, so the whole section ran
-        // green while asserting nothing at all. The keys are now the real ones and each one is
-        // REQUIREd to exist, so a naming change fails loudly instead of going quiet again.
-        //
-        // These comparisons are EXPECTED TO FAIL today, and that failure is the point: it is
-        // the only per-turn measurement in the repository, and it is how far the winding side
-        // of the thermal model is from Icepak. Do not widen the bracket to make it pass --
-        // fix the winding model (ABT #838). Alf, 2026-09-17: "repair them and let them fail".
-        auto checkIcepakTurn = [&](const std::string& key, double icepakTemperature) {
+    SECTION("Individual turn temperatures against OMFEM 3D") {
+        // ABT #838: the keys are the real "<winding> parallel <p> turn <n>" names and each is REQUIREd to
+        // exist, so a naming change fails loudly. The expected values are OMFEM 3D's per-turn means (region
+        // turn_<winding>_<n>, same model and losses as the core section above); each line keeps the Icepak value
+        // it replaced. These comparisons FAIL today, and that failure is the point: it is how far the network's
+        // winding side is from the reference. Do not widen the bracket -- fix the network (ABT #838/#1816).
+        auto checkOmfemTurn = [&](const std::string& key, double omfemTemperature) {
             REQUIRE(tempsPerTurn.count(key) == 1);
-            CHECK_THAT(tempsPerTurn.at(key), Catch::Matchers::WithinRel(icepakTemperature, 0.25));
+            CHECK_THAT(tempsPerTurn.at(key), Catch::Matchers::WithinRel(omfemTemperature, 0.10));
         };
-        checkIcepakTurn("Primary parallel 0 turn 3", 523.63);
-        checkIcepakTurn("Primary parallel 0 turn 12", 300.51);
-        checkIcepakTurn("Primary parallel 0 turn 21", 326.85);
-        checkIcepakTurn("Primary parallel 0 turn 4", 525.20);
-        checkIcepakTurn("Primary parallel 0 turn 15", 445.24);
-        checkIcepakTurn("Primary parallel 0 turn 18", 550.86);
-        checkIcepakTurn("Secondary 0 parallel 0 turn 11", 328.13);
-        checkIcepakTurn("Primary parallel 0 turn 19", 551.13);
-        checkIcepakTurn("Primary parallel 0 turn 20", 328.04);
-        checkIcepakTurn("Primary parallel 0 turn 23", 188.64);
+        checkOmfemTurn("Primary parallel 0 turn 3", 303.87);  // Icepak 523.63
+        checkOmfemTurn("Primary parallel 0 turn 12", 260.99);  // Icepak 300.51
+        checkOmfemTurn("Primary parallel 0 turn 21", 277.97);  // Icepak 326.85
+        checkOmfemTurn("Primary parallel 0 turn 4", 307.60);  // Icepak 525.20
+        checkOmfemTurn("Primary parallel 0 turn 15", 275.62);  // Icepak 445.24
+        checkOmfemTurn("Primary parallel 0 turn 18", 277.74);  // Icepak 550.86
+        checkOmfemTurn("Secondary 0 parallel 0 turn 11", 287.98);  // Icepak 328.13
+        checkOmfemTurn("Primary parallel 0 turn 19", 278.46);  // Icepak 551.13
+        checkOmfemTurn("Primary parallel 0 turn 20", 278.56);  // Icepak 328.04
+        checkOmfemTurn("Primary parallel 0 turn 23", 266.67);  // Icepak 188.64
     }
     
     SECTION("Winding temperature by index") {
@@ -3902,12 +4005,19 @@ TEST_CASE("Temperature: concentric_transformer_contiguous_rectangular_wire", "[t
     auto tempsByType = temp.getTemperaturesByComponentType();
     auto tempsPerTurn = temp.getTemperaturePerTurn();
     
-    SECTION("Core temperature validation against Icepak") {
-        // Icepak core temperatures from solution overview
-        // core_0: 351.32°C (from Icepak)
-        // core_1: 378.43°C (from Icepak)
-        REQUIRE(tempsByType.at("core") <= 473.04); // Max Icepak: 378.43°C + 25% tolerance
-        REQUIRE(tempsByType.at("core") >= 283.82); // Min Icepak: 378.43°C - 25% tolerance
+    SECTION("Core temperature validation against OMFEM 3D") {
+        // REFERENCE: OMFEM's 3D thermal model on this design's own closed-turn mesh, fed the same recorded
+        // losses (ABT #1475/#1816, Alf 2026-12-01: "Pin now, +/-10 %, red"): per-face natural convection by
+        // MKF's law, radiation, still air with MKF's air law plus radiation across each pocket's gap, and
+        // per-pocket Elenbaas deciding which air flows (OMFEM_THERMAL_GAP=0.008, UP=0,1,0, k_core 4.25), WITH the
+        // design's bobbin (k 0.2 W/mK: PET, the material MKF resolves for a bobbin that names none). The mesh has the
+        // bobbin since ABT #2701 (a round turn resting on the bobbin sits in a 1 um seat; accessories on, the
+        // bobbin-less mesh's conductor target). Alf 2026-12-01: re-pinned from the bobbin-less values of 010a367a.
+        // Core mean 304.13 C. The Icepak numbers this used to check, kept for the record:
+        // core_0 351.32 C, core_1 378.43 C (Icepak, Student Version), bracketed at 283.82..473.04 (+/-25 %).
+        // ABT #1816 (Alf 2026-12-01, "Mean vs mean"): the network's core volume mean against OMFEM's; this compared
+        // the network's hottest core node with OMFEM's mean.
+        CHECK_THAT(networkCoreMeanTemperature(temp), Catch::Matchers::WithinRel(304.13, 0.10));
     }
     
     SECTION("Bobbin temperature validation against Icepak") {
@@ -3916,40 +4026,34 @@ TEST_CASE("Temperature: concentric_transformer_contiguous_rectangular_wire", "[t
         }
     }
     
-    SECTION("Individual turn temperatures from Icepak export") {
-        // ABT #838: these lookups used the key "Turn_W0_Turn_N" (and, after a botched
-        // find-and-replace, "Turn_Wecondary_0_Warallel_0_Turn_0"), which getTemperaturePerTurn
-        // never emits -- its keys are "<winding> parallel <p> turn <n>". Every assertion sat
-        // behind an `if (find(...) != end())` that was never true, so the whole section ran
-        // green while asserting nothing at all. The keys are now the real ones and each one is
-        // REQUIREd to exist, so a naming change fails loudly instead of going quiet again.
-        //
-        // These comparisons are EXPECTED TO FAIL today, and that failure is the point: it is
-        // the only per-turn measurement in the repository, and it is how far the winding side
-        // of the thermal model is from Icepak. Do not widen the bracket to make it pass --
-        // fix the winding model (ABT #838). Alf, 2026-09-17: "repair them and let them fail".
-        auto checkIcepakTurn = [&](const std::string& key, double icepakTemperature) {
+    SECTION("Individual turn temperatures against OMFEM 3D") {
+        // ABT #838: the keys are the real "<winding> parallel <p> turn <n>" names and each is REQUIREd to
+        // exist, so a naming change fails loudly. The expected values are OMFEM 3D's per-turn means (region
+        // turn_<winding>_<n>, same model and losses as the core section above); each line keeps the Icepak value
+        // it replaced. These comparisons FAIL today, and that failure is the point: it is how far the network's
+        // winding side is from the reference. Do not widen the bracket -- fix the network (ABT #838/#1816).
+        auto checkOmfemTurn = [&](const std::string& key, double omfemTemperature) {
             REQUIRE(tempsPerTurn.count(key) == 1);
-            CHECK_THAT(tempsPerTurn.at(key), Catch::Matchers::WithinRel(icepakTemperature, 0.25));
+            CHECK_THAT(tempsPerTurn.at(key), Catch::Matchers::WithinRel(omfemTemperature, 0.10));
         };
-        checkIcepakTurn("Primary parallel 0 turn 3", 395.37);
-        checkIcepakTurn("Primary parallel 0 turn 21", 244.07);
-        checkIcepakTurn("Primary parallel 0 turn 18", 305.77);
-        checkIcepakTurn("Secondary 0 parallel 0 turn 0", 242.76);
-        checkIcepakTurn("Secondary 0 parallel 0 turn 8", 243.86);
-        checkIcepakTurn("Primary parallel 0 turn 1", 301.11);
-        checkIcepakTurn("Primary parallel 0 turn 4", 394.95);
-        checkIcepakTurn("Primary parallel 0 turn 16", 232.31);
-        checkIcepakTurn("Primary parallel 0 turn 7", 395.20);
-        checkIcepakTurn("Primary parallel 0 turn 19", 267.48);
-        checkIcepakTurn("Secondary 0 parallel 0 turn 1", 242.76);
-        checkIcepakTurn("Secondary 0 parallel 0 turn 3", 243.77);
-        checkIcepakTurn("Secondary 0 parallel 0 turn 4", 243.47);
-        checkIcepakTurn("Secondary 0 parallel 0 turn 6", 281.72);
-        checkIcepakTurn("Secondary 0 parallel 0 turn 7", 243.46);
-        checkIcepakTurn("Secondary 0 parallel 0 turn 11", 232.11);
-        checkIcepakTurn("Secondary 0 parallel 0 turn 12", 243.87);
-        checkIcepakTurn("Primary parallel 0 turn 14", 232.22);
+        checkOmfemTurn("Primary parallel 0 turn 3", 287.34);  // Icepak 395.37
+        checkOmfemTurn("Primary parallel 0 turn 21", 275.89);  // Icepak 244.07
+        checkOmfemTurn("Primary parallel 0 turn 18", 279.95);  // Icepak 305.77
+        checkOmfemTurn("Secondary 0 parallel 0 turn 0", 272.75);  // Icepak 242.76
+        checkOmfemTurn("Secondary 0 parallel 0 turn 8", 268.56);  // Icepak 243.86
+        checkOmfemTurn("Primary parallel 0 turn 1", 280.00);  // Icepak 301.11
+        checkOmfemTurn("Primary parallel 0 turn 4", 267.14);  // Icepak 394.95
+        checkOmfemTurn("Primary parallel 0 turn 16", 285.84);  // Icepak 232.31
+        checkOmfemTurn("Primary parallel 0 turn 7", 283.23);  // Icepak 395.20
+        checkOmfemTurn("Primary parallel 0 turn 19", 273.98);  // Icepak 267.48
+        checkOmfemTurn("Secondary 0 parallel 0 turn 1", 271.87);  // Icepak 242.76
+        checkOmfemTurn("Secondary 0 parallel 0 turn 3", 270.39);  // Icepak 243.77
+        checkOmfemTurn("Secondary 0 parallel 0 turn 4", 269.77);  // Icepak 243.47
+        checkOmfemTurn("Secondary 0 parallel 0 turn 6", 268.83);  // Icepak 281.72
+        checkOmfemTurn("Secondary 0 parallel 0 turn 7", 268.58);  // Icepak 243.46
+        checkOmfemTurn("Secondary 0 parallel 0 turn 11", 271.28);  // Icepak 232.11
+        checkOmfemTurn("Secondary 0 parallel 0 turn 12", 272.56);  // Icepak 243.87
+        checkOmfemTurn("Primary parallel 0 turn 14", 287.03);  // Icepak 232.22
     }
     
     SECTION("Winding temperature by index") {
@@ -4021,7 +4125,7 @@ TEST_CASE("Temperature: BuckInductor T134_77_27 from MAS file", "[temperature][c
     REQUIRE(tempsByType.at("core") > config.ambientTemperature);
 }
 
-TEST_CASE("Temperature: coreOnly mode concentric E-core", "[temperature][core-only][smoke-test]") {
+TEST_CASE("Temperature: coreOnly mode concentric E-core", "[temperature][core-only]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "E 42/21/15";
@@ -4053,7 +4157,7 @@ TEST_CASE("Temperature: coreOnly mode concentric E-core", "[temperature][core-on
     REQUIRE(result.averageCoreTemperature > config.ambientTemperature);
 }
 
-TEST_CASE("Temperature: coreOnly mode toroidal core", "[temperature][core-only][smoke-test]") {
+TEST_CASE("Temperature: coreOnly mode toroidal core", "[temperature][core-only]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "T 20/10/7";
@@ -4083,7 +4187,7 @@ TEST_CASE("Temperature: coreOnly mode toroidal core", "[temperature][core-only][
     REQUIRE(result.maximumTemperature > config.ambientTemperature);
 }
 
-TEST_CASE("Temperature: coreOnly zero losses stays at ambient", "[temperature][core-only][smoke-test]") {
+TEST_CASE("Temperature: coreOnly zero losses stays at ambient", "[temperature][core-only]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "E 42/21/15";
@@ -4197,7 +4301,7 @@ TEST_CASE("Temperature: Litz Wire Without Pre-computed Outer Diameter", "[temper
 // core), not tuning headroom: a factor-4 band is the tightest that passes the
 // measured envelope, and it still catches the order-of-magnitude breaks this
 // battery exists for (the pre-#461 model was ~10x off the FEM on a core).
-TEST_CASE("Temperature: OMFEM 2D FEM cross-check battery over MAS examples", "[temperature][thermal-fem-battery]") {
+TEST_CASE("Temperature: OMFEM 2D FEM cross-check battery over MAS examples", "[temperature][thermal-fem-battery]" "[smoke-test]") {
     namespace fs = std::filesystem;
     auto refPath = fs::path{std::source_location::current().file_name()}.parent_path()
                        .append("testData").append("omfem_thermal_2d_references.json");
@@ -4324,7 +4428,7 @@ TEST_CASE("Temperature: OMFEM 2D FEM cross-check battery over MAS examples", "[t
 // faces + hole cylinder, divided over the boundary turn nodes), which lands the
 // rise in the physical band and makes the two paths agree.
 TEST_CASE("Temperature: ABT906 Packed Toroid Envelope Ambient Interface",
-          "[temperature][toroidal][abt906][smoke-test]") {
+          "[temperature][toroidal][abt906]") {
     auto jsonPath = OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "flybuck_hf160_250u_abt907.json");
     auto mas = OpenMagneticsTesting::mas_loader(jsonPath);
     auto magnetic = mas.get_magnetic();
@@ -4377,7 +4481,7 @@ TEST_CASE("Temperature: ABT906 Packed Toroid Envelope Ambient Interface",
 // (WE RedExpert's measured deltat catalogue was considered for this validation
 // but its parts are drum/shielded cores, which never enter the toroidal path.)
 TEST_CASE("Temperature: ABT906 Envelope Model Tracks Magnetics Empirical Rise Across Sizes",
-          "[temperature][toroidal][abt906][thermal-validation][smoke-test]") {
+          "[temperature][toroidal][abt906][thermal-validation]") {
     settings.reset();
     struct SweepCase {
         std::string shape;
@@ -4778,7 +4882,7 @@ TEST_CASE("ABT838_Bare_Copper_Does_Not_Radiate_Like_A_Matte_Dielectric", "[tempe
 // material missed, fell through to the generic list and threw MATERIAL_DATA_MISSING: the web
 // frontend's DMC flow failed with "No thermal conductivity for material 'Kapton HN'" although MAS
 // carries one (ABT #1302).
-TEST_CASE("Temperature: an insulation material is found under its MAS name", "[temperature][smoke-test]") {
+TEST_CASE("Temperature: an insulation material is found under its MAS name", "[temperature]") {
     auto expected = find_insulation_material_by_name("Kapton HN").get_thermal_conductivity();
     REQUIRE(expected);
     REQUIRE_THAT(ThermalResistance::getMaterialThermalConductivity("Kapton HN"),
@@ -4968,7 +5072,7 @@ TEST_CASE("Core heat conductivity: a material without data gets its class estima
     }
 }
 
-TEST_CASE("Core heat conductivity: a class with no sourced member gets its family estimate, flagged", "[temperature][thermal][smoke-test]") {
+TEST_CASE("Core heat conductivity: a class with no sourced member gets its family estimate, flagged", "[temperature][thermal]") {
     // No FeSiCr powder in MAS carries a sourced value: the metal powder and alloy family answers.
     auto material = core_material_without_heat_conductivity(MaterialType::POWDER, MaterialComposition::FE_SI_CR);
     auto resolved = resolve_core_material_heat_conductivity(material);
@@ -4996,7 +5100,7 @@ TEST_CASE("Core heat conductivity: a class with no sourced member gets its famil
     CHECK(warnings[0].find("tier FAMILY") != std::string::npos);
 }
 
-TEST_CASE("Core heat conductivity: a provenance note is logged once per kind and material, at INFO", "[temperature][thermal][smoke-test]") {
+TEST_CASE("Core heat conductivity: a provenance note is logged once per kind and material, at INFO", "[temperature][thermal]") {
     // Where a conductivity came from is a note about the data, not a warning about the design: it is
     // logged at INFO, once per (kind of note, material) per session, and never at WARNING.
     const std::string probeName = "MPP 14 (provenance note probe)";
@@ -5052,7 +5156,7 @@ TEST_CASE("Core heat conductivity: a provenance note is logged once per kind and
     }
 }
 
-TEST_CASE("Core heat conductivity: a proprietary or missing composition falls to its material type, then to all sourced materials", "[temperature][thermal][smoke-test]") {
+TEST_CASE("Core heat conductivity: a proprietary or missing composition falls to its material type, then to all sourced materials", "[temperature][thermal]") {
     size_t sourcedAll = 0;
     std::map<MaterialType, size_t> sourcedByType;
     for (const auto& name : get_core_material_names()) {
@@ -5094,7 +5198,7 @@ TEST_CASE("Core heat conductivity: a proprietary or missing composition falls to
     CHECK(lastResortCases > 0);
 }
 
-TEST_CASE("Core heat conductivity: a malformed value throws", "[temperature][thermal][smoke-test]") {
+TEST_CASE("Core heat conductivity: a malformed value throws", "[temperature][thermal]") {
     for (double bad : {-1.0, 0.0}) {
         auto material = find_core_material_by_name("N87");
         DimensionWithTolerance malformed;
@@ -5104,7 +5208,7 @@ TEST_CASE("Core heat conductivity: a malformed value throws", "[temperature][the
     }
 }
 
-TEST_CASE("Temperature: the network takes the core conductivity from the resolver and never from a configured default", "[temperature][thermal][smoke-test]") {
+TEST_CASE("Temperature: the network takes the core conductivity from the resolver and never from a configured default", "[temperature][thermal]") {
     std::vector<int64_t> numberTurns({10});
     std::vector<int64_t> numberParallels({1});
     std::string shapeName = "ETD 29/16/10";
@@ -5218,7 +5322,7 @@ double abt1454MaximumTemperatureAtFixedLoss(OpenMagnetics::Magnetic magnetic, do
 }
 } // namespace
 
-TEST_CASE("Temperature: ABT 1454 hottest spot falls with core size at fixed loss", "[temperature][abt-1454][smoke-test]") {
+TEST_CASE("Temperature: ABT 1454 hottest spot falls with core size at fixed loss", "[temperature][abt-1454]") {
     // Same sandwich winding, same 0.3 W core + 0.3 W copper, growing E cores: every size step adds
     // exterior surface and window, so the hottest spot must get cooler. Before ABT #1454 it rose
     // and fell with layer parity (E 30/15/7 hotter than E 20/10/6).
@@ -5233,7 +5337,7 @@ TEST_CASE("Temperature: ABT 1454 hottest spot falls with core size at fixed loss
     }
 }
 
-TEST_CASE("Temperature: ABT 1454 sandwich and plain interleave agree at fixed loss", "[temperature][abt-1454][smoke-test]") {
+TEST_CASE("Temperature: ABT 1454 sandwich and plain interleave agree at fixed loss", "[temperature][abt-1454]") {
     // PQ 26/25 flyback of the ticket, 0.355 W core + 0.15 W copper, 40 C ambient. OMFEM's 2D thermal
     // FEM puts P-S, P-S-P and P-S-P-S within 0.1 K (50.4 / 50.4 / 50.3 C): the heat is mostly the
     // core's, and the layout only moves the winding's internal gradient. That gradient is bounded
@@ -5251,7 +5355,7 @@ TEST_CASE("Temperature: ABT 1454 sandwich and plain interleave agree at fixed lo
     CHECK(std::abs(tPsps - tPs) < kLayoutBandK);
 }
 
-TEST_CASE("Temperature: ABT 1454 a coil that does not fit its window throws unless strict geometry is off", "[temperature][abt-1454][smoke-test]") {
+TEST_CASE("Temperature: ABT 1454 a coil that does not fit its window throws unless strict geometry is off", "[temperature][abt-1454]") {
     // EI 6.8/3 with a 10 + 5 turn Round 0.3 coil (OD 0.3265 mm) in its 0.851 x 2.145 mm bobbin window: 6 turns
     // per layer, so the Primary needs 2 layers and the coil 3 layers = 0.98 mm radially (> 0.851 mm, before any
     // insulation), or one 3.27 mm Primary layer (> 2.145 mm). It cannot fit; the winder reports it does not
@@ -5281,7 +5385,7 @@ TEST_CASE("Temperature: ABT 1454 a coil that does not fit its window throws unle
 // every build of the network: a user's PQ 26/25 whose Primary sat in the core column filled the web's log with 11
 // records x93. The faces are now gathered per winding and logged once per winding, at DEBUG: the results check
 // ("N turns outside the winding window") is what tells the user.
-TEST_CASE("Temperature: a coil that does not fit logs one DEBUG record per winding, no ERROR, when strict geometry is off", "[temperature][abt-2302]") {
+TEST_CASE("Temperature: a coil that does not fit logs one DEBUG record per winding, no ERROR, when strict geometry is off", "[temperature][abt-2302]" "[smoke-test]") {
     const std::string shape = "EI 6.8/3/0.8/6.8/1.48/6/3.32";  // the ABT 1454 coil that cannot fit (test above)
     auto magnetic = abt1454Transformer(shape, {0, 1}, 1, 10, 5, 1, "Round 0.3 - Grade 1", "Round 0.3 - Grade 1");
     REQUIRE_FALSE(magnetic.get_mutable_coil().are_sections_and_layers_fitting());
@@ -5314,7 +5418,7 @@ TEST_CASE("Temperature: a coil that does not fit logs one DEBUG record per windi
     CHECK(windingsReported.size() <= magnetic.get_coil().get_functional_description().size());
 }
 
-TEST_CASE("Temperature: ABT 1454 an unserved litz rests on its enclosure through its strands' enamel", "[temperature][abt-1454][smoke-test]") {
+TEST_CASE("Temperature: ABT 1454 an unserved litz rests on its enclosure through its strands' enamel", "[temperature][abt-1454]") {
     // An unserved litz is {coating: bare} around individually enamelled strands. Its outer surface
     // is strand enamel, not copper, so its line contact with the bobbin goes through that film.
     // The enclosure sweep read the BUNDLE coating, took the bundle for bare copper and threw
@@ -5454,7 +5558,7 @@ TEST_CASE("Temperature: ABT 1735 a wound toroid with no copper loss is no hotter
 }
 
 TEST_CASE("Temperature: ABT 1735 toroid surface resistance matches the h*A of its own surface",
-          "[temperature][toroidal][abt-1735][smoke-test]") {
+          "[temperature][toroidal][abt-1735]") {
     // Bare core: its whole surface -- both cylinders AND both annular faces -- by arithmetic.
     {
         auto magnetic = abt1735WoundToroid({20, 10}, "T 36/23/15", "N87");
@@ -5500,7 +5604,7 @@ TEST_CASE("Temperature: ABT 1735 toroid surface resistance matches the h*A of it
 }
 
 TEST_CASE("Temperature: ABT 1735 a toroid's bore radiates to the room only through its openings",
-          "[temperature][toroidal][abt-1735][smoke-test]") {
+          "[temperature][toroidal][abt-1735]") {
     // Closed form against hand values: r = H gives X = 3, F_dd = (3 - sqrt 5)/2 and
     // F = (sqrt 5 - 1)/2 = 0.618034; H = 2r gives X = 6, F_dd = 3 - 2 sqrt 2 and F = sqrt 2 - 1.
     CHECK_THAT(ThermalResistance::calculateCylinderWallToOpeningsViewFactor(1e-3, 1e-3),
@@ -5550,7 +5654,7 @@ TEST_CASE("Temperature: ABT 1735 a toroid's bore radiates to the room only throu
 }
 
 TEST_CASE("Temperature: ABT 1735 a foil-wound E core with no copper loss is no hotter than its bare core",
-          "[temperature][abt-1735][smoke-test]") {
+          "[temperature][abt-1735]") {
     // Test_Simulator_Web_1's E 40/11 MPP 40, two 6-turn foil windings. FOIL used to classify the
     // winding as PCB-planar, and the planar path convected the core from its quarter-model section
     // quadrants: 6.6 cm2 of core exterior (vs 32 cm2 from the real geometry) and 83 K/W at 1 W
@@ -5688,7 +5792,7 @@ Abt1735Solved abt1735Solve(OpenMagnetics::Magnetic magnetic, double coreLoss, do
 }  // namespace
 
 TEST_CASE("Temperature: ABT 1735 a winding on an outer leg is modelled in its own window",
-          "[temperature][abt-1735][multi-column][smoke-test]") {
+          "[temperature][abt-1735][multi-column]") {
     // The concentric network used to build the main column's window only; a winding on an outer
     // leg was refused (first as a 21 mm "overlap", then as unmodelled). Alf 2026-10-11: model it.
     // Each wound leg becomes its own node, its winding rests on that leg's bobbin column, faces the
@@ -5753,7 +5857,7 @@ TEST_CASE("Temperature: ABT 1735 a winding on an outer leg is modelled in its ow
 }
 
 TEST_CASE("Temperature: ABT 1735 without an outer-leg winding the network keeps one two-leg node",
-          "[temperature][abt-1735][multi-column][smoke-test]") {
+          "[temperature][abt-1735][multi-column]") {
     // Per-column windows on, every winding on the main column: nothing is placed on a leg, so the
     // network is the unsplit main-window network (one lateral node standing for both legs, no
     // node tagged with a wound column) and the outer-leg code never runs.
@@ -5773,7 +5877,7 @@ TEST_CASE("Temperature: ABT 1735 without an outer-leg winding the network keeps 
 // WARNING-flagged estimate from its polymer class; never a built-in constant. Material names MAS
 // has no record of throw.
 // ============================================================================
-TEST_CASE("Bobbin thermal conductivity: the MAS value, or a flagged estimate from the polymer class", "[temperature][thermal][bobbin][abt-1643]") {
+TEST_CASE("Bobbin thermal conductivity: the MAS value, or a flagged estimate from the polymer class", "[temperature][thermal][bobbin][abt-1643]" "[smoke-test]") {
     clear_databases();
     // Sourced values win (MAS 33f771a: Toray Torelina A504X90; BASF Ultramid A3X2G5).
     auto pps = resolve_bobbin_material_thermal_conductivity(find_insulation_material_by_name("PPS"));
@@ -5877,7 +5981,7 @@ TEST_CASE("Temperature: the bobbin conductivity is the resolver's, and a materia
     }
 }
 
-TEST_CASE("Temperature: a rod core's room-facing surface is its two end discs", "[temperature][rod]") {
+TEST_CASE("Temperature: a rod core's room-facing surface is its two end discs", "[temperature][rod]" "[smoke-test]") {
     // A rod is wound over its whole length, so its winding window is as tall as the core and the
     // concentric yoke formula found no yoke ("non-positive width, depth or yoke thickness") and threw,
     // which made every rod magnetic fail to autocomplete (2026-11-15).
@@ -5904,7 +6008,7 @@ TEST_CASE("Temperature: a rod core's room-facing surface is its two end discs", 
     CHECK(completed.get_magnetic().get_coil().get_turns_description()->size() == 30);
 }
 
-TEST_CASE("Temperature: ABT 2433 the hot spot follows the turn pitch without a step", "[temperature][abt-2433][smoke-test]") {
+TEST_CASE("Temperature: ABT 2433 the hot spot follows the turn pitch without a step", "[temperature][abt-2433]") {
     // A layer's turns facing each other across a slot used to convect freely up to a pitch of 1.5 turn heights and
     // not at all below it (and to conduct only below a gap of min(w, h) / 4): one turn more or less moved a whole layer
     // across those steps, and the hot spot of a Henry study jumped 70 -> 319 C between 34 and 35 turns of E 160. The
