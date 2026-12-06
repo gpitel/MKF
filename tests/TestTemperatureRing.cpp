@@ -1,0 +1,1325 @@
+// Two-leg cores (U, UI, UR, UT, C) in the thermal network: the fixtures, the solve and dump helpers,
+// and the dumps the ring work is gated on.
+//
+// The fixtures are generic catalogue shapes. A coil on the second leg is never wound by the engine:
+// its winder frames a leg that is not the main one as leg plus wall, not as the tube the coil sits on.
+// It is stated instead as the exact mirror of the coil on the first leg (mirrorToLeg1), about the
+// midline between the two legs' axes.
+//
+// Dumps: with MKF_THERMAL_DUMP_DIR set, the hidden cases write one text file per network, one line per
+// node and per resistor, every value at 17 significant digits. A later build is compared against
+// them, so a three-leg core whose network moves by a last bit is caught.
+
+#include "physical_models/Temperature.h"
+#include "constructive_models/Bobbin.h"
+#include "constructive_models/Magnetic.h"
+#include "advisers/MagneticFilter.h"
+#include "support/Settings.h"
+#include "support/Utils.h"
+#include "support/Exceptions.h"
+#include "Defaults.h"
+#include "TestingUtils.h"
+#include "json.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <magic_enum.hpp>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <map>
+#include <set>
+#include <sstream>
+#include <source_location>
+#include <string>
+#include <tuple>
+#include <vector>
+#if defined(__GNUG__)
+#include <cxxabi.h>
+#endif
+
+using namespace MAS;
+using namespace OpenMagnetics;
+using json = nlohmann::json;
+
+namespace {
+
+// ---------------------------------------------------------------------------------------------
+// Building blocks
+// ---------------------------------------------------------------------------------------------
+
+json windingJson(const std::string& name, int64_t numberTurns, const std::string& wire, const std::string& isolationSide) {
+    return json{{"name", name}, {"numberTurns", numberTurns}, {"numberParallels", 1},
+                {"isolationSide", isolationSide}, {"wire", wire}};
+}
+
+json toJson(const OpenMagnetics::Bobbin& bobbin) {
+    json result;
+    to_json(result, bobbin);
+    return result;
+}
+
+json toJson(const OpenMagnetics::Coil& coil) {
+    json result;
+    to_json(result, coil);
+    return result;
+}
+
+double sumOfLegAxes(const OpenMagnetics::Core& core) {
+    auto columns = core.get_processed_description()->get_columns();
+    if (columns.size() != 2) {
+        throw std::runtime_error("a two-leg fixture needs a core with two columns, this one has " + std::to_string(columns.size()));
+    }
+    return columns[0].get_coordinates()[0] + columns[1].get_coordinates()[0];
+}
+
+// The engine's winding of `windings` in bobbin window 0, which wraps the main leg.
+OpenMagnetics::Coil windOnWindowZero(const OpenMagnetics::Core& core, const json& bobbin, const std::vector<json>& windings,
+                                     WindingOrientation orientation = WindingOrientation::OVERLAPPING) {
+    json coilJson;
+    coilJson["bobbin"] = bobbin;
+    coilJson["functionalDescription"] = windings;
+    OpenMagnetics::Coil coil(coilJson, false);
+    coil.set_winding_orientation(orientation);
+    coil.set_core_columns(core.get_processed_description()->get_columns());
+    if (!coil.wind()) {
+        throw std::runtime_error("the engine could not wind the first leg's coil");
+    }
+    if (!coil.get_turns_description() || !coil.get_sections_description() || !coil.get_layers_description()) {
+        throw std::runtime_error("the first leg's coil was wound without its sections, layers or turns");
+    }
+    return coil;
+}
+
+OpenMagnetics::Magnetic assemble(const OpenMagnetics::Core& core, const json& coilJson) {
+    OpenMagnetics::Coil coil(coilJson, false);
+    coil.set_core_columns(core.get_processed_description()->get_columns());
+    OpenMagnetics::Magnetic magnetic;
+    magnetic.set_core(core);
+    magnetic.set_coil(coil);
+    return magnetic;
+}
+
+// Each winding name in `text`, as a whole word, followed by `suffix`: "Primary section 0" becomes
+// "Primary B section 0", and "Insulation between Primary and Secondary section 1" renames both.
+std::string renameWindings(const std::string& text, std::vector<std::string> names, const std::string& suffix) {
+    if (suffix.empty()) {
+        return text;
+    }
+    std::sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
+    std::string renamed;
+    size_t position = 0;
+    while (position < text.size()) {
+        bool matched = false;
+        if (position == 0 || text[position - 1] == ' ') {
+            for (const auto& name : names) {
+                size_t end = position + name.size();
+                if (!name.empty() && text.compare(position, name.size(), name) == 0 && (end == text.size() || text[end] == ' ')) {
+                    renamed += name + suffix;
+                    position = end;
+                    matched = true;
+                    break;
+                }
+            }
+        }
+        if (!matched) {
+            renamed += text[position++];
+        }
+    }
+    return renamed;
+}
+
+void mirrorPoint(json& point, double axisSum) {
+    point[0] = axisSum - point[0].get<double>();
+}
+
+// The mirror of a coil's windings, sections, layers and turns about the midline between the two legs
+// (x -> x0 + x1 - x; a second crossing, the turn's image on the far side of its own leg, follows the
+// same rule), placed in bobbin window `window`. Lengths, dimensions and insulation are copied, so both
+// legs have the same copper to the last digit. Windings take `windingSuffix` and groups `groupSuffix`
+// after their names (empty: names kept). A mirrored turn winds the other way round.
+json mirrorCoilParts(const json& coil, double axisSum, int64_t window, const std::string& windingSuffix, const std::string& groupSuffix) {
+    std::vector<std::string> names;
+    for (const auto& winding : coil.at("functionalDescription")) {
+        names.push_back(winding.at("name").get<std::string>());
+    }
+    auto rename = [&](const std::string& text) { return renameWindings(text, names, windingSuffix); };
+    auto renamePartials = [&](json& partials) {
+        for (auto& partial : partials) {
+            partial["winding"] = rename(partial.at("winding").get<std::string>());
+        }
+    };
+    json parts;
+    parts["functionalDescription"] = json::array();
+    for (auto winding : coil.at("functionalDescription")) {
+        winding["name"] = rename(winding.at("name").get<std::string>());
+        winding["windingWindow"] = window;
+        parts["functionalDescription"].push_back(winding);
+    }
+    parts["groupsDescription"] = json::array();
+    if (coil.contains("groupsDescription") && coil.at("groupsDescription").is_array()) {
+        for (auto group : coil.at("groupsDescription")) {
+            group["name"] = group.at("name").get<std::string>() + groupSuffix;
+            group["windingWindow"] = window;
+            mirrorPoint(group["coordinates"], axisSum);
+            renamePartials(group["partialWindings"]);
+            parts["groupsDescription"].push_back(group);
+        }
+    }
+    parts["sectionsDescription"] = json::array();
+    for (auto section : coil.at("sectionsDescription")) {
+        section["name"] = rename(section.at("name").get<std::string>());
+        section["windingWindow"] = window;
+        if (section.contains("group") && section.at("group").is_string()) {
+            section["group"] = section.at("group").get<std::string>() + groupSuffix;
+        }
+        mirrorPoint(section["coordinates"], axisSum);
+        renamePartials(section["partialWindings"]);
+        parts["sectionsDescription"].push_back(section);
+    }
+    parts["layersDescription"] = json::array();
+    for (auto layer : coil.at("layersDescription")) {
+        layer["name"] = rename(layer.at("name").get<std::string>());
+        if (layer.contains("section") && layer.at("section").is_string()) {
+            layer["section"] = rename(layer.at("section").get<std::string>());
+        }
+        mirrorPoint(layer["coordinates"], axisSum);
+        if (layer.contains("additionalCoordinates") && layer.at("additionalCoordinates").is_array()) {
+            for (auto& point : layer["additionalCoordinates"]) mirrorPoint(point, axisSum);
+        }
+        renamePartials(layer["partialWindings"]);
+        parts["layersDescription"].push_back(layer);
+    }
+    parts["turnsDescription"] = json::array();
+    for (auto turn : coil.at("turnsDescription")) {
+        turn["name"] = rename(turn.at("name").get<std::string>());
+        turn["winding"] = rename(turn.at("winding").get<std::string>());
+        for (const char* key : {"section", "layer"}) {
+            if (turn.contains(key) && turn.at(key).is_string()) {
+                turn[key] = rename(turn.at(key).get<std::string>());
+            }
+        }
+        mirrorPoint(turn["coordinates"], axisSum);
+        if (turn.contains("additionalCoordinates") && turn.at("additionalCoordinates").is_array()) {
+            for (auto& point : turn["additionalCoordinates"]) mirrorPoint(point, axisSum);
+        }
+        if (turn.contains("orientation") && turn.at("orientation").is_string()) {
+            turn["orientation"] = turn.at("orientation") == "clockwise" ? "counterClockwise" : "clockwise";
+        }
+        parts["turnsDescription"].push_back(turn);
+    }
+    return parts;
+}
+
+// `coil` with its own windings and layout replaced by `parts`.
+json replaceParts(json coil, const json& parts) {
+    for (const char* key : {"functionalDescription", "groupsDescription", "sectionsDescription", "layersDescription", "turnsDescription"}) {
+        coil[key] = parts.at(key);
+    }
+    if (coil["groupsDescription"].empty()) {
+        coil["groupsDescription"] = nullptr;
+    }
+    return coil;
+}
+
+// `coil` with `parts` added after its own windings and layout.
+json appendParts(json coil, const json& parts) {
+    for (const char* key : {"functionalDescription", "groupsDescription", "sectionsDescription", "layersDescription", "turnsDescription"}) {
+        if (!coil.contains(key) || !coil.at(key).is_array()) {
+            coil[key] = json::array();
+        }
+        for (const auto& item : parts.at(key)) {
+            coil[key].push_back(item);
+        }
+    }
+    if (coil["groupsDescription"].empty()) {
+        coil["groupsDescription"] = nullptr;
+    }
+    return coil;
+}
+
+// The coil with every section named by `drop`, and that section's layers and turns, taken out; a
+// winding left with no turn goes too.
+json dropSections(json coil, const std::set<std::string>& drop) {
+    auto keep = [&](const json& item, const char* key) {
+        return !(item.contains(key) && item.at(key).is_string() && drop.count(item.at(key).get<std::string>()));
+    };
+    json sections = json::array(), layers = json::array(), turns = json::array();
+    for (const auto& section : coil.at("sectionsDescription")) {
+        if (!drop.count(section.at("name").get<std::string>())) sections.push_back(section);
+    }
+    for (const auto& layer : coil.at("layersDescription")) {
+        if (keep(layer, "section")) layers.push_back(layer);
+    }
+    std::set<std::string> woundWindings;
+    for (const auto& turn : coil.at("turnsDescription")) {
+        if (keep(turn, "section")) {
+            turns.push_back(turn);
+            woundWindings.insert(turn.at("winding").get<std::string>());
+        }
+    }
+    json windings = json::array();
+    for (const auto& winding : coil.at("functionalDescription")) {
+        if (woundWindings.count(winding.at("name").get<std::string>())) windings.push_back(winding);
+    }
+    if (coil.contains("groupsDescription") && coil.at("groupsDescription").is_array()) {
+        for (auto& group : coil["groupsDescription"]) {
+            json partials = json::array();
+            for (const auto& partial : group.at("partialWindings")) {
+                if (woundWindings.count(partial.at("winding").get<std::string>())) partials.push_back(partial);
+            }
+            group["partialWindings"] = partials;
+        }
+    }
+    coil["sectionsDescription"] = sections;
+    coil["layersDescription"] = layers;
+    coil["turnsDescription"] = turns;
+    coil["functionalDescription"] = windings;
+    return coil;
+}
+
+// The sections of a one-leg coil from its leg outwards (distance of the section's centre from the axis).
+std::vector<json> sectionsFromAxis(const json& coil, double axisX) {
+    std::vector<json> sections(coil.at("sectionsDescription").begin(), coil.at("sectionsDescription").end());
+    std::stable_sort(sections.begin(), sections.end(), [&](const json& a, const json& b) {
+        return std::abs(a.at("coordinates")[0].get<double>() - axisX) < std::abs(b.at("coordinates")[0].get<double>() - axisX);
+    });
+    return sections;
+}
+
+// The coil's outermost sections taken off until the outermost is of `type` ("conduction" or "insulation").
+json trimToOutermost(const json& coil, double axisX, const std::string& type) {
+    auto sections = sectionsFromAxis(coil, axisX);
+    std::set<std::string> drop;
+    while (!sections.empty() && sections.back().at("type") != type) {
+        drop.insert(sections.back().at("name").get<std::string>());
+        sections.pop_back();
+    }
+    if (sections.empty()) {
+        throw std::runtime_error("the coil has no " + type + " section to end on");
+    }
+    return dropSections(coil, drop);
+}
+
+void clearSectionNames(json& coil) {
+    for (const char* key : {"turnsDescription", "layersDescription"}) {
+        for (auto& item : coil[key]) item.erase("section");
+    }
+}
+
+// A bobbin record that keeps only window `window` of `bobbin`.
+json bobbinWithOneWindow(json bobbin, size_t window) {
+    auto& windows = bobbin["processedDescription"]["windingWindows"];
+    windows = json::array({windows.at(window)});
+    return bobbin;
+}
+
+// The mirror of a one-window bobbin record about the midline between the legs, wrapping `column`.
+json mirroredBobbin(json bobbin, double axisSum, int64_t column) {
+    auto& window = bobbin["processedDescription"]["windingWindows"][0];
+    mirrorPoint(window["coordinates"], axisSum);
+    window["column"] = column;
+    return bobbin;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The two-leg fixtures (spec D8.1)
+// ---------------------------------------------------------------------------------------------
+
+const std::string kUiShape = "UI 93/76/16";
+const std::string kUiMaterial = "3C97";
+
+OpenMagnetics::Core uiCore(const json& gapping = json::array()) {
+    return OpenMagneticsTesting::get_quick_core(kUiShape, gapping, 1, kUiMaterial);
+}
+
+json uiQuickBobbin(const OpenMagnetics::Core& core) {
+    return toJson(OpenMagnetics::Bobbin::create_quick_bobbin(core, 0.001, 0.001));
+}
+
+std::vector<json> uiRoundWinding(int64_t numberTurns = 100, const std::string& wire = "Round 0.475 - Grade 1") {
+    return {windingJson("Primary", numberTurns, wire, "primary")};
+}
+
+// The fork's midline-cut recipe (Test_Painter_UI_Core_Bobbin_Window_Cut_At_The_Midline_Mirrors_About_It):
+// one record, a 1 mm tube with 2.5 mm of bore clearance on the window side, window 0 the first leg's
+// half of the shared window cut at the midline, window 1 its mirror.
+json uiCutBobbin(const OpenMagnetics::Core& core) {
+    auto columns = core.get_processed_description()->get_columns();
+    double nearFace = columns[0].get_coordinates()[0] + columns[0].get_width() / 2;
+    double farFace = columns[1].get_coordinates()[0] - columns[1].get_width() / 2;
+    double midline = (nearFace + farFace) / 2;
+    const double boreGap = 0.0025;
+    const double tubeThickness = 0.001;
+    double windowStart = nearFace + boreGap + tubeThickness;
+    double windowWidth = midline - windowStart;
+    double windowHeight = core.get_processed_description()->get_winding_windows()[0].get_height().value();
+    json bobbin = uiQuickBobbin(core);
+    auto& processed = bobbin["processedDescription"];
+    processed["columnWidth"] = windowStart;
+    processed["columnThickness"] = tubeThickness;
+    for (size_t windowIndex = 0; windowIndex < 2; ++windowIndex) {
+        auto& window = processed["windingWindows"][windowIndex];
+        window["width"] = windowWidth;
+        window["height"] = windowHeight;
+        window["area"] = windowWidth * windowHeight;
+        window["coordinates"][0] = windowIndex == 0 ? windowStart + windowWidth / 2 : 2 * midline - windowStart - windowWidth / 2;
+    }
+    return bobbin;
+}
+
+int64_t secondLegColumn(const json& scalarBobbin) {
+    return scalarBobbin.at("processedDescription").at("windingWindows").at(1).at("column").get<int64_t>();
+}
+
+// A one-coil ring wound by the engine from a quick coil, as `Temperature: U Core` builds one.
+OpenMagnetics::Magnetic quickRing(const std::string& shape, int64_t numberTurns, const std::string& material) {
+    auto coil = OpenMagneticsTesting::get_quick_coil({numberTurns}, {1}, shape, 1, WindingOrientation::CONTIGUOUS,
+                                                     WindingOrientation::CONTIGUOUS, CoilAlignment::CENTERED, CoilAlignment::CENTERED);
+    OpenMagnetics::Magnetic magnetic;
+    magnetic.set_core(OpenMagneticsTesting::get_quick_core(shape, json::array(), 1, material));
+    magnetic.set_coil(coil);
+    return magnetic;
+}
+
+// A spacer the user states on a piece-and-plate core, which MKF does not add itself: one sheet of
+// Kapton between each leg's tip and the plate.
+OpenMagnetics::Core withSpacerElements(OpenMagnetics::Core core, double thickness) {
+    auto elements = core.get_geometrical_description().value();
+    for (const auto& column : core.get_processed_description()->get_columns()) {
+        CoreGeometricalDescriptionElement spacer;
+        spacer.set_type(CoreGeometricalDescriptionElementType::SPACER);
+        spacer.set_insulation_material(std::string("Kapton HN"));
+        spacer.set_dimensions(std::vector<double>{column.get_width(), thickness, column.get_depth()});
+        spacer.set_coordinates(std::vector<double>{column.get_coordinates()[0],
+                                                   column.get_coordinates()[1] + column.get_height() / 2 + thickness / 2,
+                                                   column.get_coordinates()[2]});
+        elements.push_back(spacer);
+    }
+    core.set_geometrical_description(elements);
+    return core;
+}
+
+bool isUiFixture(const std::string& id) {
+    return (id.rfind("F-UI-", 0) == 0 && id != "F-UI-SENTINEL") || id == "F-BIG";
+}
+
+// The mirror of every winding of `magnetic` onto the second leg, which leaves the first bare. Names are
+// kept, so the turns of the two magnetics pair by name. The magnetic's bobbin must have a window 1
+// wrapping the second leg.
+OpenMagnetics::Magnetic mirrorToLeg1(const OpenMagnetics::Magnetic& magnetic) {
+    const auto& core = magnetic.get_core();
+    json coil = toJson(magnetic.get_coil());
+    return assemble(core, replaceParts(coil, mirrorCoilParts(coil, sumOfLegAxes(core), 1, "", "")));
+}
+
+// `magnetic` with its mirror added on the second leg; the mirror's windings and groups are named with a
+// " B" after the first leg's names.
+OpenMagnetics::Magnetic withMirrorOnLeg1(const OpenMagnetics::Magnetic& magnetic) {
+    const auto& core = magnetic.get_core();
+    json coil = toJson(magnetic.get_coil());
+    return assemble(core, appendParts(coil, mirrorCoilParts(coil, sumOfLegAxes(core), 1, " B", " B")));
+}
+
+// Every two-leg fixture of spec D8.1, by id. The UI fixtures turn the per-column winding windows on
+// (the core then has a window per leg) and leave them on, as the multi-column tests do, so the solve
+// sees the same settings the core was built with; every other fixture turns them off. Callers reset
+// Settings.
+OpenMagnetics::Magnetic ringFixture(const std::string& id) {
+    auto& settings = Settings::GetInstance();
+    settings.set_core_per_column_winding_windows(isUiFixture(id));
+
+    if (id == "F-U1") {
+        return quickRing("U 93/76/30", 15, "N87");
+    }
+    if (id == "F-U1-NOSEC") {
+        auto magnetic = quickRing("U 93/76/30", 15, "N87");
+        json coil = toJson(magnetic.get_coil());
+        clearSectionNames(coil);
+        return assemble(magnetic.get_core(), coil);
+    }
+    if (id == "F-UR") return quickRing("UR 64/40/20", 15, "3C97");
+    if (id == "F-UT") return quickRing("UT 20", 10, "3C97");
+    if (id == "F-C") return quickRing("C 8", 8, "3C97");
+    if (id == "F-UI-SENTINEL") {
+        // As the cross-referencer builds one: no bobbin, no wire, no layout.
+        OpenMagnetics::Magnetic magnetic;
+        magnetic.set_core(uiCore());
+        OpenMagnetics::Coil coil;
+        coil.set_bobbin(DUMMY_SENTINEL_NAME);
+        OpenMagnetics::Winding winding;
+        winding.set_number_turns(20);
+        winding.set_wire(DUMMY_SENTINEL_NAME);
+        coil.set_functional_description({winding});
+        magnetic.set_coil(coil);
+        return magnetic;
+    }
+
+    // UI 93/76/16 with a window per leg. The first leg is column 0, at x = 0.
+    auto core = (id == "F-UI-GAP") ? uiCore(OpenMagneticsTesting::get_ground_gap(0.001))
+              : (id == "F-UI-SPACER" || id == "F-UI-SPACER-ELEMENT") ? uiCore(OpenMagneticsTesting::get_spacer_gap(0.00025))
+              : uiCore();
+    if (id == "F-UI-SPACER-ELEMENT") {
+        core = withSpacerElements(core, 0.00025);
+    }
+    const double axisSum = sumOfLegAxes(core);
+    const double firstAxis = core.get_processed_description()->get_columns()[0].get_coordinates()[0];
+    json quick = uiQuickBobbin(core);
+    const int64_t secondColumn = secondLegColumn(quick);
+
+    if (id == "F-UI-A" || id == "F-UI-GAP" || id == "F-UI-SPACER" || id == "F-UI-SPACER-ELEMENT") {
+        return assemble(core, toJson(windOnWindowZero(core, quick, uiRoundWinding())));
+    }
+    if (id == "F-UI-B") {
+        return mirrorToLeg1(ringFixture("F-UI-A"));
+    }
+    if (id == "F-UI-AB") {
+        return withMirrorOnLeg1(ringFixture("F-UI-A"));
+    }
+    if (id == "F-BIG") {
+        return withMirrorOnLeg1(assemble(core, toJson(windOnWindowZero(core, quick, uiRoundWinding(550, "Round 0.25 - Grade 1")))));
+    }
+    if (id == "F-UI-TAPE" || id == "F-UI-TAPE-B") {
+        // A round winding, then a foil; the engine lays its mechanical tape between them.
+        std::vector<json> windings = {windingJson("Primary", 40, "Round 0.475 - Grade 1", "primary"),
+                                      windingJson("Secondary", 5, "Foil 0.2", "secondary")};
+        json first = toJson(windOnWindowZero(core, quick, windings));
+        if (id == "F-UI-TAPE") {
+            return assemble(core, appendParts(first, mirrorCoilParts(first, axisSum, 1, " B", " B")));
+        }
+        // Unequal fronts: the first leg ends on its foil with no tape over it; the second leg, the
+        // mirror of the same coil, ends on a tape. (The engine lays a tape over the foil, so today it is
+        // the first leg that is trimmed.)
+        json firstLeg = trimToOutermost(first, firstAxis, "conduction");
+        json secondLeg = trimToOutermost(first, firstAxis, "insulation");
+        return assemble(core, appendParts(firstLeg, mirrorCoilParts(secondLeg, axisSum, 1, " B", " B")));
+    }
+    if (id == "F-UI-CONTIG") {
+        // Both legs wound with their sections stacked along the leg: two sections and a tape on the
+        // first, three sections and two tapes, at other heights, on the second.
+        json first = toJson(windOnWindowZero(core, quick, {windingJson("Primary", 30, "Round 0.475 - Grade 1", "primary"),
+                                                           windingJson("Secondary", 30, "Round 0.475 - Grade 1", "secondary")},
+                                             WindingOrientation::CONTIGUOUS));
+        json second = toJson(windOnWindowZero(core, quick, {windingJson("Tertiary", 20, "Round 0.475 - Grade 1", "primary"),
+                                                            windingJson("Quaternary", 20, "Round 0.475 - Grade 1", "secondary"),
+                                                            windingJson("Quinary", 20, "Round 0.475 - Grade 1", "tertiary")},
+                                              WindingOrientation::CONTIGUOUS));
+        return assemble(core, appendParts(first, mirrorCoilParts(second, axisSum, 1, "", " B")));
+    }
+
+    // The first leg's coil, as F-UI-A winds it, for the fixtures that change only the bobbin.
+    json first = toJson(windOnWindowZero(core, quick, uiRoundWinding()));
+    json both = appendParts(first, mirrorCoilParts(first, axisSum, 1, " B", " B"));
+    // A list of two records, element 1 the mirror of element 0: each starts its window at its own
+    // leg's tube.
+    json firstRecord = bobbinWithOneWindow(quick, 0);
+    json secondRecord = mirroredBobbin(firstRecord, axisSum, secondColumn);
+
+    if (id == "F-UI-LIST" || id == "F-UI-TUBE") {
+        if (id == "F-UI-TUBE") {
+            firstRecord["processedDescription"]["wallThickness"] = 0.0;
+            secondRecord["processedDescription"]["wallThickness"] = 0.0;
+        }
+        both["bobbin"] = json::array({firstRecord, secondRecord});
+        return assemble(core, both);
+    }
+    if (id == "F-UI-UNEQUAL") {
+        // The second record's window half as tall, about the same centre; its coil the mirror of the
+        // first coil's innermost layer, cut to that window: shorter and thinner.
+        auto& window = secondRecord["processedDescription"]["windingWindows"][0];
+        const double height = window.at("height").get<double>() / 2;
+        const double centreY = window.at("coordinates")[1].get<double>();
+        window["height"] = height;
+        window["area"] = window.at("width").get<double>() * height;
+
+        json layer;
+        for (const auto& candidate : first.at("layersDescription")) {
+            if (candidate.at("type") == "conduction") { layer = candidate; break; }
+        }
+        json cut = first;
+        cut["layersDescription"] = json::array();
+        cut["turnsDescription"] = json::array();
+        for (const auto& turn : first.at("turnsDescription")) {
+            double halfHeight = turn.at("dimensions")[1].get<double>() / 2;
+            if (turn.at("layer") == layer.at("name") && std::abs(turn.at("coordinates")[1].get<double>() - centreY) + halfHeight <= height / 2) {
+                cut["turnsDescription"].push_back(turn);
+            }
+        }
+        layer["dimensions"][1] = height;
+        layer["coordinates"][1] = centreY;
+        cut["layersDescription"].push_back(layer);
+        json section;
+        for (const auto& candidate : first.at("sectionsDescription")) {
+            if (candidate.at("name") == layer.at("section")) { section = candidate; break; }
+        }
+        section["dimensions"] = layer.at("dimensions");
+        section["coordinates"] = layer.at("coordinates");
+        cut["sectionsDescription"] = json::array({section});
+        cut["functionalDescription"][0]["numberTurns"] = cut["turnsDescription"].size();
+        json unequal = appendParts(first, mirrorCoilParts(cut, axisSum, 1, " B", " B"));
+        unequal["bobbin"] = json::array({firstRecord, secondRecord});
+        return assemble(core, unequal);
+    }
+    if (id == "F-UI-CUT" || id == "F-UI-CUT-LIST") {
+        json cutBobbin = uiCutBobbin(core);
+        json cutFirst = toJson(windOnWindowZero(core, cutBobbin, uiRoundWinding()));
+        json cutBoth = appendParts(cutFirst, mirrorCoilParts(cutFirst, axisSum, 1, " B", " B"));
+        if (id == "F-UI-CUT-LIST") {
+            cutBoth["bobbin"] = json::array({bobbinWithOneWindow(cutBobbin, 0), bobbinWithOneWindow(cutBobbin, 1)});
+        }
+        return assemble(core, cutBoth);
+    }
+    if (id == "F-UI-B-NOSEC") {
+        // One coil on the second leg alone, on a one-window record whose window wraps that leg, with no
+        // turn or layer naming its section.
+        json lone = replaceParts(first, mirrorCoilParts(first, axisSum, 0, "", ""));
+        lone["bobbin"] = secondRecord;
+        clearSectionNames(lone);
+        return assemble(core, lone);
+    }
+    throw std::invalid_argument("no ring fixture " + id);
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// The three-leg and EP fixtures whose networks must not move (spec D8.1 F-SHELL, D8.2 T8)
+// ---------------------------------------------------------------------------------------------
+
+struct ShellFixture {
+    OpenMagnetics::Magnetic magnetic;
+    double coreLoss = 0;
+    std::vector<double> turnLosses;   // one per turn, in turnsDescription order; empty: no copper loss
+    TemperatureConfig base;
+};
+
+std::filesystem::path femReferencesPath() {
+    return OpenMagneticsTesting::get_test_data_path(std::source_location::current(), "omfem_thermal_2d_references.json");
+}
+
+std::filesystem::path masExamplesDir() {
+    return std::filesystem::path(std::source_location::current().file_name()).parent_path() / ".." / "MAS" / "examples";
+}
+
+// `total` shared among the turns by length: uniform current density.
+std::vector<double> lengthSplit(const OpenMagnetics::Magnetic& magnetic, double total) {
+    auto turns = magnetic.get_coil().get_turns_description().value();
+    double totalLength = 0;
+    for (const auto& turn : turns) totalLength += turn.get_length();
+    std::vector<double> losses;
+    for (const auto& turn : turns) losses.push_back(total * turn.get_length() / totalLength);
+    return losses;
+}
+
+OpenMagnetics::Magnetic quickShell(const std::string& shape, int64_t numberTurns, const json& gapping, const std::string& material) {
+    auto coil = OpenMagneticsTesting::get_quick_coil({numberTurns}, {1}, shape, 1, WindingOrientation::CONTIGUOUS,
+                                                     WindingOrientation::CONTIGUOUS, CoilAlignment::CENTERED, CoilAlignment::CENTERED);
+    OpenMagnetics::Magnetic magnetic;
+    magnetic.set_core(OpenMagneticsTesting::get_quick_core(shape, gapping, 1, material));
+    magnetic.set_coil(coil);
+    return magnetic;
+}
+
+OpenMagnetics::Magnetic autocompletedFromTestData(const std::string& fileName) {
+    auto mas = OpenMagneticsTesting::mas_loader(OpenMagneticsTesting::get_test_data_path(std::source_location::current(), fileName));
+    return OpenMagnetics::magnetic_autocomplete(mas.get_magnetic());
+}
+
+// Alf's ABT #1735 E 42/21/20 with per-column windows: windings[i] in bobbin window windows[i].
+OpenMagnetics::Magnetic abt1735Shell(const std::vector<int64_t>& turns, const std::vector<int64_t>& windows) {
+    auto core = OpenMagneticsTesting::get_quick_core("E 42/21/20", json::parse("[]"), 1, "3C97");
+    json coilJson;
+    coilJson["bobbin"] = toJson(OpenMagnetics::Bobbin::create_quick_bobbin(core, 0.001, 0.001));
+    coilJson["functionalDescription"] = json::array();
+    const std::vector<std::string> names = {"Primary", "Secondary", "Tertiary"};
+    const std::vector<std::string> sides = {"primary", "secondary", "tertiary"};
+    for (size_t i = 0; i < turns.size(); ++i) {
+        coilJson["functionalDescription"].push_back(windingJson(names[i], turns[i], "Round 0.475 - Grade 1", sides[i]));
+    }
+    OpenMagnetics::Coil coil(coilJson, false);
+    for (size_t i = 0; i < windows.size(); ++i) {
+        if (windows[i] != 0) coil.get_mutable_functional_description()[i].set_winding_window(windows[i]);
+    }
+    coil.set_core_columns(core.get_processed_description()->get_columns());
+    if (!coil.wind()) {
+        throw std::runtime_error("the ABT 1735 shell could not be wound");
+    }
+    OpenMagnetics::Magnetic magnetic;
+    magnetic.set_core(core);
+    magnetic.set_coil(coil);
+    return magnetic;
+}
+
+const std::string kFemPrefix = "F-SHELL-FEM-";
+
+// The ids of F-SHELL, with the T8 shells (EP 17, EP 10, EPX 7 with a coil) among them.
+std::vector<std::string> shellFixtureIds() {
+    std::vector<std::string> ids = {
+        "F-SHELL-E", "F-SHELL-ETD", "F-SHELL-PQ", "F-SHELL-RM", "F-SHELL-E-CORE-ONLY", "F-SHELL-220KW",
+        "F-SHELL-ABT1735-MINUS", "F-SHELL-ABT1735-PLUS", "F-SHELL-ABT1735-BOTH", "F-SHELL-ABT1735-MAIN",
+        "F-SHELL-E25-FLYBACK", "F-SHELL-E25-CONTIGUOUS", "F-SHELL-EP17", "F-SHELL-EP10", "F-SHELL-EPX7",
+    };
+    json references = json::parse(std::ifstream(femReferencesPath()));
+    for (auto& [name, reference] : references.at("examples").items()) {
+        if (reference.at("status") != "ok") continue;
+        ids.push_back(kFemPrefix + name.substr(0, name.rfind(".json")));
+    }
+    return ids;
+}
+
+
+// Each shell as its TestTemperature.cpp case builds it, with fixed losses: the solve is all that is
+// compared, so no loss model runs. The ABT 1735 cases turn the per-column windows on and leave them on,
+// as Alf's cases do through their solve; the others turn them off.
+ShellFixture shellFixture(const std::string& id) {
+    auto& settings = Settings::GetInstance();
+    settings.set_core_per_column_winding_windows(id.rfind("F-SHELL-ABT1735-", 0) == 0);
+    ShellFixture fixture;
+    auto copper = [&](double total) { fixture.turnLosses = lengthSplit(fixture.magnetic, total); };
+    auto abt = [&](const std::vector<int64_t>& turns, const std::vector<int64_t>& windows) {
+        fixture.magnetic = abt1735Shell(turns, windows);
+        fixture.coreLoss = 0.2;
+        fixture.turnLosses.assign(fixture.magnetic.get_coil().get_turns_description()->size(), 0.02);
+    };
+    if (id == "F-SHELL-E") {               // Temperature: E Core
+        fixture.magnetic = quickShell("E 42/21/15", 20, OpenMagneticsTesting::get_ground_gap(0.0005), "N87");
+        fixture.coreLoss = 1.0;
+        copper(1.0);
+    } else if (id == "F-SHELL-ETD") {      // Temperature: ETD Core
+        fixture.magnetic = quickShell("ETD 39/20/13", 15, json::array(), "3C95");
+        fixture.coreLoss = 1.0;
+        copper(1.0);
+    } else if (id == "F-SHELL-PQ") {       // Temperature: PQ Core
+        fixture.magnetic = quickShell("PQ 26/25", 18, json::array(), "N87");
+        fixture.coreLoss = 1.0;
+        copper(1.0);
+    } else if (id == "F-SHELL-RM") {       // Temperature: RM Core
+        fixture.magnetic = quickShell("RM 8", 12, json::array(), "3C97");
+        fixture.coreLoss = 0.8;
+        copper(0.5);
+    } else if (id == "F-SHELL-E-CORE-ONLY") {   // Temperature: coreOnly mode concentric E-core
+        fixture.magnetic = quickShell("E 42/21/15", 10, json::array(), "N87");
+        fixture.coreLoss = 0.5;
+        fixture.base.coreOnly = true;
+    } else if (id == "F-SHELL-220KW") {    // Temperature: 220kW Transformer, 4 m/s of air
+        fixture.magnetic = autocompletedFromTestData("220kW_trafo.json");
+        fixture.coreLoss = 100.0;
+        copper(200.0);
+        MAS::Cooling cooling;
+        cooling.set_velocity(std::vector<double>{4.0, 0.0, 0.0});
+        cooling.set_temperature(fixture.base.ambientTemperature);
+        fixture.base.masCooling = cooling;
+    } else if (id == "F-SHELL-ABT1735-MINUS") {
+        abt({20, 10}, {0, 2});
+    } else if (id == "F-SHELL-ABT1735-PLUS") {
+        abt({20, 10}, {0, 1});
+    } else if (id == "F-SHELL-ABT1735-BOTH") {
+        abt({20, 10, 10}, {0, 1, 2});
+    } else if (id == "F-SHELL-ABT1735-MAIN") {
+        abt({20, 10}, {0, 0});
+    } else if (id == "F-SHELL-E25-FLYBACK") {        // the two E 25 OMFEM 3D cases
+        fixture.magnetic = autocompletedFromTestData("concentric_flyback_rectangular_column.json");
+        fixture.coreLoss = 0.5;
+        copper(0.5);
+    } else if (id == "F-SHELL-E25-CONTIGUOUS") {
+        fixture.magnetic = autocompletedFromTestData("concentric_transformer_contiguous_rectangular_wire.json");
+        fixture.coreLoss = 0.5;
+        copper(0.5);
+    } else if (id == "F-SHELL-EP17") {     // the flange case
+        fixture.magnetic = autocompletedFromTestData("simple_inductor.json");
+        fixture.coreLoss = 0.3;
+        copper(0.3);
+    } else if (id == "F-SHELL-EP10") {
+        fixture.magnetic = quickShell("EP 10", 8, json::array(), "3C97");
+        fixture.coreLoss = 0.2;
+        copper(0.2);
+    } else if (id == "F-SHELL-EPX7") {
+        fixture.magnetic = quickShell("EPX 7", 5, json::array(), "3C97");
+        fixture.coreLoss = 0.2;
+        copper(0.2);
+    } else if (id.rfind(kFemPrefix, 0) == 0) {   // the FEM battery, at its references' losses
+        std::string name = id.substr(kFemPrefix.size()) + ".json";
+        json reference = json::parse(std::ifstream(femReferencesPath())).at("examples").at(name);
+        auto mas = OpenMagneticsTesting::mas_loader((masExamplesDir() / name).string());
+        fixture.magnetic = OpenMagnetics::magnetic_autocomplete(mas.get_magnetic());
+        fixture.base.ambientTemperature = reference.at("ambient").get<double>();
+        fixture.coreLoss = reference.at("p_core").get<double>();
+        copper(reference.at("p_cu").get<double>());
+    } else {
+        throw std::invalid_argument("no shell fixture " + id);
+    }
+    return fixture;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Solve
+// ---------------------------------------------------------------------------------------------
+
+struct RingSolved {
+    ThermalResult result;
+    std::vector<ThermalNetworkNode> nodes;
+    std::vector<ThermalResistanceElement> resistances;
+    double heatToAmbient;
+    double injected;
+};
+
+// `base` with the losses set: the core's, and each turn's from `turnLosses` (by name, in
+// turnsDescription order). Comparisons between two solves need a tight convergence: the default stops
+// at 0.1 K.
+TemperatureConfig lossConfig(const OpenMagnetics::Magnetic& magnetic, double coreLoss, const std::vector<double>& turnLosses,
+                             TemperatureConfig base) {
+    TemperatureConfig config = base;
+    config.coreLosses = coreLoss;
+    config.plotSchematic = false;
+    config.convergenceTolerance = 1e-9;
+    config.maxIterations = 2000;
+    config.windingLosses = 0;
+    config.windingLossesOutput.reset();
+    if (turnLosses.empty()) {
+        return config;
+    }
+    auto turns = magnetic.get_coil().get_turns_description().value();
+    if (turns.size() != turnLosses.size()) {
+        throw std::invalid_argument("lossConfig: " + std::to_string(turnLosses.size()) + " losses for " + std::to_string(turns.size()) + " turns");
+    }
+    std::vector<WindingLossesPerElement> perTurn;
+    for (size_t t = 0; t < turns.size(); ++t) {
+        OhmicLosses ohmic;
+        ohmic.set_losses(turnLosses[t]);
+        ohmic.set_method_used("test");
+        ohmic.set_origin(ResultOrigin::SIMULATION);
+        WindingLossesPerElement element;
+        element.set_name(turns[t].get_name());
+        element.set_ohmic_losses(ohmic);
+        perTurn.push_back(element);
+        config.windingLosses += turnLosses[t];
+    }
+    WindingLossesOutput lossesOutput;
+    lossesOutput.set_winding_losses_per_turn(perTurn);
+    lossesOutput.set_winding_losses(config.windingLosses);
+    lossesOutput.set_origin(ResultOrigin::SIMULATION);
+    lossesOutput.set_method_used("test");
+    config.windingLossesOutput = lossesOutput;
+    return config;
+}
+
+// The heat that leaves through the network's sinks: the ambient node and any cold plate, each read
+// from the resistors joining a free node to it, at the solved temperatures.
+double heatIntoSinks(const std::vector<ThermalNetworkNode>& nodes, const std::vector<ThermalResistanceElement>& resistances) {
+    auto isSink = [&](size_t i) {
+        return nodes[i].part == ThermalNodePartType::AMBIENT || nodes[i].part == ThermalNodePartType::COLD_PLATE || nodes[i].isFixedTemperature;
+    };
+    double heat = 0;
+    for (const auto& r : resistances) {
+        bool fromSink = isSink(r.nodeFromId), toSink = isSink(r.nodeToId);
+        if (fromSink == toSink || !(r.resistance > 0.0)) continue;
+        size_t source = fromSink ? r.nodeToId : r.nodeFromId;
+        size_t sink = fromSink ? r.nodeFromId : r.nodeToId;
+        heat += (nodes[source].temperature - nodes[sink].temperature) / r.resistance;
+    }
+    return heat;
+}
+
+RingSolved solveWithTurnLosses(const OpenMagnetics::Magnetic& magnetic, double coreLoss, const std::vector<double>& turnLosses,
+                               const TemperatureConfig& base) {
+    Temperature temperature(magnetic, lossConfig(magnetic, coreLoss, turnLosses, base));
+    RingSolved solved;
+    solved.result = temperature.calculateTemperatures();
+    REQUIRE(solved.result.converged);
+    solved.nodes = temperature.getNodes();
+    solved.resistances = temperature.getResistances();
+    solved.injected = 0;
+    for (const auto& node : solved.nodes) solved.injected += node.powerDissipation;
+    solved.heatToAmbient = heatIntoSinks(solved.nodes, solved.resistances);
+    return solved;
+}
+
+// The core's columns by x: leg 0 is the lower x, as RingTopology orders them. Returns each column's leg.
+std::vector<size_t> legOfColumn(const OpenMagnetics::Core& core) {
+    auto columns = core.get_processed_description()->get_columns();
+    std::vector<size_t> order(columns.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        return columns[a].get_coordinates()[0] < columns[b].get_coordinates()[0];
+    });
+    std::vector<size_t> legs(columns.size());
+    for (size_t rank = 0; rank < order.size(); ++rank) legs[order[rank]] = rank;
+    return legs;
+}
+
+// The column each section wraps: the bobbin window the section names, and that window's column edge
+// (else the main column), the chain the thermal model reads.
+std::map<std::string, size_t> columnOfSection(const OpenMagnetics::Magnetic& magnetic) {
+    auto coil = magnetic.get_coil();
+    auto core = magnetic.get_core();
+    auto windows = coil.resolve_bobbin().get_processed_description()->get_winding_windows();
+    std::map<std::string, size_t> columns;
+    for (const auto& section : coil.get_sections_description().value()) {
+        size_t window = coil.resolve_section_winding_window_index(section);
+        if (window >= windows.size()) {
+            throw std::runtime_error("section " + section.get_name() + " names bobbin window " + std::to_string(window) + " of " +
+                                     std::to_string(windows.size()));
+        }
+        auto edge = windows[window].get_column();
+        columns[section.get_name()] = edge ? static_cast<size_t>(edge.value()) : core.get_main_column_index();
+    }
+    return columns;
+}
+
+// Each turn's leg (0 = lower x): from its section. A turn that names no section is on the column of
+// the bobbin's one window, else on the main column (spec C32); with more windows it has no leg.
+std::vector<size_t> legOfTurns(const OpenMagnetics::Magnetic& magnetic) {
+    auto core = magnetic.get_core();
+    auto coil = magnetic.get_coil();
+    auto legs = legOfColumn(core);
+    auto sectionColumns = coil.get_sections_description() ? columnOfSection(magnetic) : std::map<std::string, size_t>{};
+    auto windows = coil.resolve_bobbin().get_processed_description()->get_winding_windows();
+    std::vector<size_t> turnLegs;
+    for (const auto& turn : coil.get_turns_description().value()) {
+        if (turn.get_section()) {
+            turnLegs.push_back(legs[sectionColumns.at(turn.get_section().value())]);
+            continue;
+        }
+        if (windows.size() != 1) {
+            throw std::invalid_argument("turn " + turn.get_name() + " names no section, and the bobbin has " +
+                                        std::to_string(windows.size()) + " windows");
+        }
+        auto edge = windows[0].get_column();
+        turnLegs.push_back(legs[edge ? static_cast<size_t>(edge.value()) : core.get_main_column_index()]);
+    }
+    return turnLegs;
+}
+
+// The magnetic solved at fixed losses, with its network. `base` carries cooling, radiation and coreOnly.
+[[maybe_unused]] RingSolved ringSolve(OpenMagnetics::Magnetic magnetic, double coreLoss, double lossPerTurn, TemperatureConfig base = {}) {
+    std::vector<double> turnLosses;
+    if (lossPerTurn > 0) {
+        turnLosses.assign(magnetic.get_coil().get_turns_description().value().size(), lossPerTurn);
+    }
+    return solveWithTurnLosses(magnetic, coreLoss, turnLosses, base);
+}
+
+// As ringSolve, each turn taking the loss of its leg (0 = the leg at lower x).
+[[maybe_unused]] RingSolved ringSolvePerLeg(OpenMagnetics::Magnetic magnetic, double coreLoss, std::array<double, 2> lossPerTurnOnLeg) {
+    std::vector<double> turnLosses;
+    for (size_t leg : legOfTurns(magnetic)) turnLosses.push_back(lossPerTurnOnLeg.at(leg));
+    return solveWithTurnLosses(magnetic, coreLoss, turnLosses, TemperatureConfig{});
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dumps
+// ---------------------------------------------------------------------------------------------
+
+
+std::optional<std::filesystem::path> dumpDir() {
+    const char* dir = std::getenv("MKF_THERMAL_DUMP_DIR");
+    if (dir == nullptr || std::string(dir).empty()) return std::nullopt;
+    std::filesystem::create_directories(dir);
+    return std::filesystem::path(dir);
+}
+
+template <typename T>
+std::string optionalText(const std::optional<T>& value) {
+    if (!value) return "-";
+    std::ostringstream text;
+    text << std::setprecision(17) << value.value();
+    return text.str();
+}
+
+std::string oneLine(std::string text) {
+    std::replace(text.begin(), text.end(), '\t', ' ');
+    std::replace(text.begin(), text.end(), '\n', ' ');
+    std::replace(text.begin(), text.end(), '\r', ' ');
+    return text;
+}
+
+std::string typeName(const std::exception& e) {
+#if defined(__GNUG__)
+    int status = 0;
+    char* demangled = abi::__cxa_demangle(typeid(e).name(), nullptr, nullptr, &status);
+    std::string name = (status == 0 && demangled) ? demangled : typeid(e).name();
+    std::free(demangled);
+    return name;
+#else
+    return typeid(e).name();
+#endif
+}
+
+// A refusal in place of a network: its type, error code and message.
+void dumpRefusal(const std::string& fixtureId, const std::exception& e) {
+    auto dir = dumpDir();
+    if (!dir) return;
+    std::ofstream out(dir.value() / (fixtureId + ".txt"));
+    auto* typed = dynamic_cast<const OpenMagneticsException*>(&e);
+    out << "# " << fixtureId << "\n"
+        << "refusal\ttype=" << typeName(e) << "\tcode=" << (typed ? to_string(typed->code()) : std::string("-"))
+        << "\tmessage=" << oneLine(e.what()) << "\n";
+}
+
+// <MKF_THERMAL_DUMP_DIR>/<fixtureId>.txt: one line per node and per resistor, as the network holds them
+// now, every value at 17 significant digits. Fields without "=" key the line (a node by its name; a
+// resistor by its ends, faces and type); fields with "=" are its values. Nothing is written when
+// MKF_THERMAL_DUMP_DIR is unset.
+void dumpNetwork(const Temperature& temperature, const std::string& fixtureId) {
+    auto dir = dumpDir();
+    if (!dir) return;
+    std::ofstream out(dir.value() / (fixtureId + ".txt"));
+    out << std::setprecision(17);
+    out << "# " << fixtureId << "\n";
+    const auto& nodes = temperature.getNodes();
+    for (const auto& node : nodes) {
+        out << "node\t" << node.name << "\tpart=" << magic_enum::enum_name(node.part) << "\tT=" << node.temperature
+            << "\tP=" << node.powerDissipation;
+        for (size_t axis = 0; axis < node.physicalCoordinates.size(); ++axis) {
+            out << "\tc" << axis << "=" << node.physicalCoordinates[axis];
+        }
+        out << "\tshape=" << magic_enum::enum_name(node.crossSectionalShape) << "\tw=" << node.dimensions.width
+            << "\th=" << node.dimensions.height << "\td=" << node.dimensions.depth << "\tdiameter=" << node.dimensions.diameter
+            << "\tangle=" << node.angle << "\twinding=" << optionalText(node.windingIndex)
+            << "\tturn=" << optionalText(node.turnDescriptionIndex) << "\tsegment=" << optionalText(node.coreSegmentIndex)
+            << "\tlayer=" << optionalText(node.insulationLayerIndex) << "\tleg=" << optionalText(node.woundColumnIndex)
+            << "\tinner=" << node.isInnerTurn << "\tfixed=" << node.isFixedTemperature << "\tC=" << node.thermalCapacitance;
+        for (size_t q = 0; q < node.quadrants.size(); ++q) {
+            const auto& quadrant = node.quadrants[q];
+            out << "\tq" << q << "face=" << magic_enum::enum_name(quadrant.face) << "\tq" << q << "A=" << quadrant.surfaceArea
+                << "\tq" << q << "L=" << quadrant.length << "\tq" << q << "k=" << quadrant.thermalConductivity
+                << "\tq" << q << "cover=" << quadrant.surfaceCoverage;
+            for (size_t axis = 0; axis < 3; ++axis) {
+                out << "\tq" << q << "lim" << axis << "=" << quadrant.limitCoordinates[axis];
+            }
+        }
+        out << "\n";
+    }
+    for (const auto& r : temperature.getResistances()) {
+        out << "res\t" << nodes.at(r.nodeFromId).name << "\t" << magic_enum::enum_name(r.quadrantFrom) << "\t"
+            << nodes.at(r.nodeToId).name << "\t" << magic_enum::enum_name(r.quadrantTo) << "\t" << magic_enum::enum_name(r.type)
+            << "\tR=" << r.resistance << "\tA=" << r.area << "\tL=" << r.length << "\tk=" << r.thermalConductivity
+            << "\torientation=" << magic_enum::enum_name(r.orientation) << "\tcharL=" << optionalText(r.characteristicLength)
+            << "\tview=" << optionalText(r.roomViewFactor) << "\temissivity=" << r.emissivity
+            << "\tinsulationLayers=" << r.insulationLayers.size();
+        for (size_t i = 0; i < r.insulationLayers.size(); ++i) {
+            out << "\tins" << i << "t=" << r.insulationLayers[i].thickness << "\tins" << i << "k=" << r.insulationLayers[i].thermalConductivity;
+        }
+        out << "\n";
+    }
+}
+
+// T0 for one fixture: the network as built (one iteration, convergence not asked) as <id>.txt, and the
+// solved network as <id>.solved.txt; a refusal is dumped in place of either.
+void dumpShell(const std::string& id) {
+    ShellFixture fixture;
+    try {
+        fixture = shellFixture(id);
+    }
+    catch (const std::exception& e) {
+        dumpRefusal(id, e);
+        dumpRefusal(id + ".solved", e);
+        return;
+    }
+    TemperatureConfig built;
+    TemperatureConfig solved;
+    try {
+        built = lossConfig(fixture.magnetic, fixture.coreLoss, fixture.turnLosses, fixture.base);
+        solved = built;
+    }
+    catch (const std::exception& e) {
+        dumpRefusal(id, e);
+        dumpRefusal(id + ".solved", e);
+        return;
+    }
+    built.maxIterations = 1;
+    built.requireConvergence = false;
+    try {
+        Temperature temperature(fixture.magnetic, built);
+        temperature.calculateTemperatures();
+        dumpNetwork(temperature, id);
+    }
+    catch (const std::exception& e) {
+        dumpRefusal(id, e);
+    }
+    try {
+        Temperature temperature(fixture.magnetic, solved);
+        temperature.calculateTemperatures();
+        dumpNetwork(temperature, id + ".solved");
+    }
+    catch (const std::exception& e) {
+        dumpRefusal(id + ".solved", e);
+    }
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("Ring fixtures build", "[temperature][ring-network][multi-column]") {
+    // Every two-leg fixture builds, with the geometry D8.1 states for it: two columns, its number of
+    // bobbin records, and each winding on the leg its sections name. Solving a wound ring is not
+    // implemented yet; this case only proves the fixtures are what later cases take them to be.
+    auto& settings = Settings::GetInstance();
+    constexpr size_t kMain = std::numeric_limits<size_t>::max();   // the core's main column
+    struct Expected {
+        std::string id;
+        size_t bobbinRecords;                         // 0: the "Dummy" sentinel
+        std::map<std::string, size_t> legOfWinding;   // leg 0 = lower x; kMain: the main column's leg
+        bool sectionless = false;
+        bool mirrored = false;                        // the second half of the turns mirrors the first
+    };
+    const std::vector<Expected> fixtures = {
+        {"F-U1", 1, {{"winding 0", kMain}}},
+        {"F-U1-NOSEC", 1, {{"winding 0", kMain}}, true},
+        {"F-UR", 1, {{"winding 0", kMain}}},
+        {"F-UT", 1, {{"winding 0", kMain}}},
+        {"F-C", 1, {{"winding 0", kMain}}},
+        {"F-UI-A", 1, {{"Primary", 0}}},
+        {"F-UI-B", 1, {{"Primary", 1}}},
+        {"F-UI-AB", 1, {{"Primary", 0}, {"Primary B", 1}}, false, true},
+        {"F-UI-LIST", 2, {{"Primary", 0}, {"Primary B", 1}}, false, true},
+        {"F-UI-CUT", 1, {{"Primary", 0}, {"Primary B", 1}}, false, true},
+        {"F-UI-CUT-LIST", 2, {{"Primary", 0}, {"Primary B", 1}}, false, true},
+        {"F-UI-TUBE", 2, {{"Primary", 0}, {"Primary B", 1}}, false, true},
+        {"F-UI-TAPE", 1, {{"Primary", 0}, {"Secondary", 0}, {"Primary B", 1}, {"Secondary B", 1}}, false, true},
+        {"F-UI-TAPE-B", 1, {{"Primary", 0}, {"Secondary", 0}, {"Primary B", 1}, {"Secondary B", 1}}},
+        {"F-UI-UNEQUAL", 2, {{"Primary", 0}, {"Primary B", 1}}},
+        {"F-UI-CONTIG", 1, {{"Primary", 0}, {"Secondary", 0}, {"Tertiary", 1}, {"Quaternary", 1}, {"Quinary", 1}}},
+        {"F-UI-GAP", 1, {{"Primary", 0}}},
+        {"F-UI-SPACER", 1, {{"Primary", 0}}},
+        {"F-UI-SPACER-ELEMENT", 1, {{"Primary", 0}}},
+        {"F-UI-B-NOSEC", 1, {{"Primary", 1}}, true},
+        {"F-UI-SENTINEL", 0, {}},
+        {"F-BIG", 1, {{"Primary", 0}, {"Primary B", 1}}, false, true},
+    };
+    for (const auto& expected : fixtures) {
+        CAPTURE(expected.id);
+        settings.reset();
+        OpenMagnetics::Magnetic magnetic;
+        REQUIRE_NOTHROW(magnetic = ringFixture(expected.id));
+        auto core = magnetic.get_core();
+        auto columns = core.get_processed_description()->get_columns();
+        REQUIRE(columns.size() == 2);
+        const std::set<CoreShapeFamily> ringFamilies = {CoreShapeFamily::U, CoreShapeFamily::UI, CoreShapeFamily::UR,
+                                                        CoreShapeFamily::UT, CoreShapeFamily::C};
+        CHECK(ringFamilies.count(core.get_shape_family()) == 1);
+        const auto& coil = magnetic.get_coil();
+        if (expected.bobbinRecords == 0) {
+            REQUIRE(std::holds_alternative<std::string>(coil.get_bobbin()));
+            CHECK(std::get<std::string>(coil.get_bobbin()) == DUMMY_SENTINEL_NAME);
+            CHECK(!coil.get_sections_description());
+            continue;
+        }
+        size_t records = coil.get_per_column_bobbins() ? coil.get_per_column_bobbins()->size() : 1;
+        CHECK(records == expected.bobbinRecords);
+        REQUIRE(coil.get_sections_description());
+        REQUIRE(coil.get_layers_description());
+        REQUIRE(coil.get_turns_description());
+
+        // The leg each winding is on, read through its sections' windows.
+        auto legs = legOfColumn(core);
+        auto sectionColumns = columnOfSection(magnetic);
+        std::map<std::string, std::set<size_t>> windingLegs;
+        for (const auto& section : coil.get_sections_description().value()) {
+            for (const auto& partial : section.get_partial_windings()) {
+                windingLegs[partial.get_winding()].insert(legs[sectionColumns.at(section.get_name())]);
+            }
+        }
+        std::map<std::string, std::set<size_t>> expectedLegs;
+        for (const auto& [winding, leg] : expected.legOfWinding) {
+            expectedLegs[winding] = {leg == kMain ? legs[core.get_main_column_index()] : leg};
+        }
+        CHECK(windingLegs == expectedLegs);
+        // Every turn on its winding's leg, as the thermal model will read it.
+        auto turnLegs = legOfTurns(magnetic);
+        auto turns = coil.get_turns_description().value();
+        for (size_t t = 0; t < turns.size(); ++t) {
+            CAPTURE(turns[t].get_name());
+            REQUIRE(expectedLegs.count(turns[t].get_winding()));
+            CHECK(expectedLegs.at(turns[t].get_winding()).count(turnLegs[t]) == 1);
+        }
+
+        bool anySectionNamed = false;
+        for (const auto& turn : turns) anySectionNamed |= turn.get_section().has_value();
+        for (const auto& layer : coil.get_layers_description().value()) anySectionNamed |= layer.get_section().has_value();
+        CHECK(anySectionNamed == !expected.sectionless);
+
+        if (expected.mirrored) {
+            // Each symmetric fixture first holds its own symmetry: the second half of the turns is the
+            // first half reflected about the midline between the legs' axes.
+            const double axisSum = columns[0].get_coordinates()[0] + columns[1].get_coordinates()[0];
+            REQUIRE(turns.size() % 2 == 0);
+            const size_t half = turns.size() / 2;
+            for (size_t t = 0; t < half; ++t) {
+                const auto& near = turns[t];
+                const auto& far = turns[half + t];
+                CAPTURE(near.get_name(), far.get_name());
+                CHECK_THAT(far.get_coordinates()[0], Catch::Matchers::WithinAbs(axisSum - near.get_coordinates()[0], 1e-12));
+                CHECK(far.get_coordinates()[1] == near.get_coordinates()[1]);
+                CHECK(far.get_length() == near.get_length());
+                CHECK(far.get_dimensions() == near.get_dimensions());
+                CHECK(legs[sectionColumns.at(far.get_section().value())] != legs[sectionColumns.at(near.get_section().value())]);
+            }
+        }
+    }
+
+    // The facts each special fixture is there for.
+    {
+        settings.reset();
+        auto tape = ringFixture("F-UI-TAPE");
+        size_t tapes = 0;
+        for (const auto& layer : tape.get_coil().get_layers_description().value()) tapes += layer.get_type() == ElectricalType::INSULATION;
+        CHECK(tapes >= 2);
+        CHECK(tapes % 2 == 0);
+
+        // Unequal fronts: the first leg ends on a foil, the second on a tape.
+        settings.reset();
+        auto unequalFronts = ringFixture("F-UI-TAPE-B");
+        auto columns = unequalFronts.get_core().get_processed_description()->get_columns();
+        auto sectionColumns = columnOfSection(unequalFronts);
+        std::array<std::optional<Section>, 2> outermost;
+        for (const auto& section : unequalFronts.get_coil().get_sections_description().value()) {
+            size_t column = sectionColumns.at(section.get_name());
+            double distance = std::abs(section.get_coordinates()[0] - columns[column].get_coordinates()[0]);
+            size_t leg = legOfColumn(unequalFronts.get_core())[column];
+            if (!outermost[leg] || distance > std::abs(outermost[leg]->get_coordinates()[0] - columns[column].get_coordinates()[0])) {
+                outermost[leg] = section;
+            }
+        }
+        REQUIRE(outermost[0]);
+        REQUIRE(outermost[1]);
+        CHECK(outermost[0]->get_type() == ElectricalType::CONDUCTION);
+        CHECK(outermost[0]->get_partial_windings()[0].get_winding() == "Secondary");
+        CHECK(outermost[1]->get_type() == ElectricalType::INSULATION);
+
+        // The second record's window is half as tall, and its coil shorter and thinner.
+        settings.reset();
+        auto unequal = ringFixture("F-UI-UNEQUAL");
+        auto records = unequal.get_coil().get_per_column_bobbins().value();
+        auto recordWindow = [](const OpenMagnetics::BobbinDataOrNameUnion& record) {
+            return std::get<OpenMagnetics::Bobbin>(record).get_processed_description()->get_winding_windows()[0];
+        };
+        CHECK_THAT(recordWindow(records[1]).get_height().value(), Catch::Matchers::WithinRel(recordWindow(records[0]).get_height().value() / 2, 1e-12));
+        size_t firstTurns = 0, secondTurns = 0;
+        for (const auto& turn : unequal.get_coil().get_turns_description().value()) {
+            (turn.get_winding() == "Primary" ? firstTurns : secondTurns)++;
+        }
+        CHECK(secondTurns > 0);
+        CHECK(secondTurns < firstTurns);
+
+        // A list of formers with no flange.
+        settings.reset();
+        auto tube = ringFixture("F-UI-TUBE");
+        for (const auto& record : tube.get_coil().get_per_column_bobbins().value()) {
+            CHECK(std::get<OpenMagnetics::Bobbin>(record).get_processed_description()->get_wall_thickness() == 0);
+        }
+
+        // One coil on the second leg, on a one-window record that wraps that leg.
+        settings.reset();
+        auto lone = ringFixture("F-UI-B-NOSEC");
+        auto loneWindows = std::get<OpenMagnetics::Bobbin>(lone.get_coil().get_bobbin()).get_processed_description()->get_winding_windows();
+        REQUIRE(loneWindows.size() == 1);
+        REQUIRE(loneWindows[0].get_column());
+        CHECK(legOfColumn(lone.get_core())[static_cast<size_t>(loneWindows[0].get_column().value())] == 1);
+
+        // The gapped and spaced cores carry their gaps; the hand-added spacer is on the core.
+        settings.reset();
+        for (const auto& [id, type, length] : std::vector<std::tuple<std::string, GapType, double>>{
+                 {"F-UI-GAP", GapType::SUBTRACTIVE, 0.001}, {"F-UI-SPACER", GapType::ADDITIVE, 0.00025}}) {
+            CAPTURE(id);
+            auto gapped = ringFixture(id);
+            bool found = false;
+            for (const auto& gap : gapped.get_core().get_functional_description().get_gapping()) {
+                found |= gap.get_type() == type && std::abs(gap.get_length() - length) < 1e-12;
+            }
+            CHECK(found);
+        }
+        auto spaced = ringFixture("F-UI-SPACER-ELEMENT");
+        size_t spacers = 0;
+        for (const auto& element : spaced.get_core().get_geometrical_description().value()) {
+            spacers += element.get_type() == CoreGeometricalDescriptionElementType::SPACER;
+        }
+        CHECK(spacers == 2);
+    }
+    settings.reset();
+}
+
+TEST_CASE("Ring: network dumps of the three-leg and EP cores", "[.ring-network-dump]") {
+    // T0. For each F-SHELL fixture: the network as built (one iteration, convergence not asked) and the
+    // network solved to 1e-9 K, to MKF_THERMAL_DUMP_DIR. Two builds are compared with thermaldiff.py.
+    auto& settings = Settings::GetInstance();
+    if (!dumpDir()) {
+        SUCCEED("MKF_THERMAL_DUMP_DIR is unset: nothing to write");
+        return;
+    }
+    for (const auto& id : shellFixtureIds()) {
+        settings.reset();
+        dumpShell(id);
+    }
+    settings.reset();
+}
+
+TEST_CASE("Ring: adviser temperature scores", "[.ring-adviser-dump]") {
+    // T19. The core adviser's temperature score of a fixed list of catalogue cores, one line each, to
+    // <MKF_THERMAL_DUMP_DIR>/adviser.txt: the gate runs as the adviser runs it, on a stand-in coil laid out
+    // with copper sized to its current. UI cores are solved core-only (the gate's own rule).
+    auto& settings = Settings::GetInstance();
+    auto dir = dumpDir();
+    if (!dir) {
+        SUCCEED("MKF_THERMAL_DUMP_DIR is unset: nothing to write");
+        return;
+    }
+    const std::vector<std::string> shapes = {
+        "U 93/76/30", "U 81/39/20", "U 15/11/6",
+        "UI 93/76/16", "UI 93/76/30",
+        "UR 64/40/20", "UR 39/35/15",
+        "C 8",
+        "E 42/21/15", "E 42/21/20",
+        "ETD 39/20/13", "ETD 49/25/16",
+        "PQ 26/25", "PQ 50/50",
+    };
+    std::ofstream out(dir.value() / "adviser.txt");
+    out << std::setprecision(17);
+    out << "# adviser\n";
+    for (const auto& shape : shapes) {
+        settings.reset();
+        out << "core\t" << shape;
+        try {
+            OpenMagneticsTesting::QuickInputsConfig inputsConfig;
+            inputsConfig.frequency = 100000;
+            inputsConfig.temperature = 25;
+            inputsConfig.peakToPeak = 1.0;
+            auto inputs = OpenMagneticsTesting::create_quick_test_inputs(inputsConfig);
+            OpenMagnetics::Magnetic magnetic;
+            magnetic.set_core(OpenMagneticsTesting::get_quick_core(shape, OpenMagneticsTesting::get_ground_gap(0.001), 1, "3C95"));
+            OpenMagnetics::Coil coil;
+            coil.set_bobbin(DUMMY_SENTINEL_NAME);
+            OpenMagnetics::Winding winding;
+            winding.set_name("Primary");
+            winding.set_number_turns(20);
+            winding.set_number_parallels(1);
+            winding.set_isolation_side(IsolationSide::PRIMARY);
+            winding.set_wire(OpenMagnetics::Wire::get_wire_for_frequency(inputsConfig.frequency, 25, true));
+            coil.set_functional_description({winding});
+            magnetic.set_coil(coil);
+            // The candidate's name, as the adviser's dataset gives it: the filter memoises its verdict
+            // under a key that starts with the magnetic's reference, so unnamed stand-ins on different
+            // cores read the first one's temperature.
+            MagneticManufacturerInfo manufacturerInfo;
+            manufacturerInfo.set_reference(shape);
+            magnetic.set_manufacturer_info(manufacturerInfo);
+            MagneticFilterTemperature filter(inputs, 1000.0);
+            filter.set_size_stand_in_copper(true);
+            auto [valid, score] = filter.evaluate_magnetic(&magnetic, &inputs);
+            out << "\tfamily=" << magic_enum::enum_name(magnetic.get_core().get_shape_family()) << "\tvalid=" << valid << "\tscore=" << score;
+        }
+        catch (const std::exception& e) {
+            auto* typed = dynamic_cast<const OpenMagneticsException*>(&e);
+            out << "\trefusal=" << typeName(e) << "\tcode=" << (typed ? to_string(typed->code()) : std::string("-"))
+                << "\tmessage=" << oneLine(e.what());
+        }
+        out << "\n";
+    }
+    settings.reset();
+}
