@@ -20,6 +20,10 @@ namespace OpenMagnetics {
 
 inline constexpr size_t kNoMainColumn = std::numeric_limits<size_t>::max();   // _lateralPlacement->mainColumnIndex on a ring
 
+// The five two-leg families the ring network runs on (TemperatureRing.cpp). A family, not a column count: an EP
+// or small EPX core also has two columns, one behind the other, and stays on the concentric network.
+bool isTwoLegRingFamily(MAS::CoreShapeFamily family);
+
 struct RingFormer {                         // what ONE leg's coil is wound on
     enum class Source { OWN_RECORD, SCALAR_RECORD, LEG_PLUS_WALL };
     Source source = Source::LEG_PLUS_WALL;

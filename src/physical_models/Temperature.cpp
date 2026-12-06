@@ -1,4 +1,5 @@
 #include "physical_models/Temperature.h"
+#include "physical_models/TemperatureRing.h"
 #include "constructive_models/CorePiece.h"
 #include "physical_models/ThermalResistance.h"
 #include "physical_models/ReluctanceNetwork.h"
@@ -544,12 +545,17 @@ void Temperature::createThermalNodes() {
 
     // ABT #1735: a winding wound on a lateral leg gets its own window in the concentric network.
     _lateralPlacement.reset();
-    if (!_config.coreOnly && !_isToroidal && ReluctanceNetwork::has_non_main_placement(_magnetic)) {
+    _ringTopology.reset();
+    if (!_isToroidal && _config.coreOnly && isTwoLegRingFamily(core.get_shape_family())) {
+        resolveRing();   // TemperatureRing.cpp: a two-leg core (U, UI, UR, UT, C) gets its own core nodes
+    } else if (!_config.coreOnly && !_isToroidal && ReluctanceNetwork::has_non_main_placement(_magnetic)) {
         resolveLateralPlacement();
     }
 
     if (_isToroidal) {
         createToroidalCoreNodes();
+    } else if (_ringTopology) {
+        createRingCoreNodes();
     } else {
         createConcentricCoreNodes();
     }
@@ -1895,6 +1901,8 @@ void Temperature::createThermalResistances() {
     
     if (_isToroidal) {
         createToroidalCoreConnections();
+    } else if (_ringTopology) {
+        createRingCoreConnections();
     } else {
         createConcentricCoreConnections();
     }
@@ -7167,7 +7175,9 @@ void Temperature::createConcentricConvectionConnections(size_t ambientIdx, doubl
     // ABT #1459: the core's room-facing surface. The core used to convect from its quarter-model
     // quadrants doubled once (one lateral leg, half the plates, and the in-window face of the leg
     // counted as exterior): 13.4 cm2 on PQ 26/25 against ~26 cm2 of real exterior.
-    if (hasConcentricCoreNodes) {
+    if (_ringTopology) {
+        addRingCoreExterior(ambientIdx, h_conv);   // both legs and both yokes, at full depth
+    } else if (hasConcentricCoreNodes) {
         auto exterior = calculateConcentricCoreExteriorAreas();
         size_t topYokeIdx = _nodes.size(), bottomYokeIdx = _nodes.size(), lateralIdx = _nodes.size();
         for (size_t i = 0; i < _nodes.size(); ++i) {

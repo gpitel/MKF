@@ -36,7 +36,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <map>
+#include <numbers>
 #include <set>
 #include <sstream>
 #include <source_location>
@@ -1524,5 +1526,321 @@ TEST_CASE("Ring: adviser temperature scores", "[.ring-adviser-dump]") {
             out << "\n";
         }
     }
+    settings.reset();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The ring core (spec D3, D4, D5.1, D5.8): closed forms the tests compute themselves
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+using Catch::Matchers::WithinRel;
+
+// The ring's core as spec D2 describes it, read from the processed core: legs by x (0 = lower x).
+struct RingCoreExpected {
+    std::array<size_t, 2> column{};
+    std::array<double, 2> axisX{}, width{}, depth{}, height{}, area{};
+    std::array<bool, 2> isRound{};
+    double coreWidth = 0, coreDepth = 0, coreHeight = 0, windowHeight = 0;
+    double topYoke = 0, bottomYoke = 0, topYokeY = 0, bottomYokeY = 0, xMid = 0;
+};
+
+RingCoreExpected ringCoreExpected(const OpenMagnetics::Core& core) {
+    RingCoreExpected e;
+    auto processed = core.get_processed_description().value();
+    auto columns = processed.get_columns();
+    REQUIRE(columns.size() == 2);
+    const size_t lower = columns[0].get_coordinates()[0] <= columns[1].get_coordinates()[0] ? 0 : 1;
+    for (size_t rank = 0; rank < 2; ++rank) {
+        const size_t index = rank == 0 ? lower : 1 - lower;
+        const auto& column = columns[index];
+        e.column[rank] = index;
+        e.axisX[rank] = column.get_coordinates()[0];
+        e.width[rank] = column.get_width();
+        e.depth[rank] = column.get_depth();
+        e.height[rank] = column.get_height();
+        e.area[rank] = column.get_area();
+        e.isRound[rank] = column.get_shape() == ColumnShape::ROUND;
+    }
+    e.coreWidth = processed.get_width();
+    e.coreDepth = processed.get_depth();
+    e.coreHeight = processed.get_height();
+    e.windowHeight = processed.get_winding_windows()[0].get_height().value();
+    const double yokes = e.coreHeight - e.height[0];
+    e.topYoke = e.bottomYoke = yokes / 2.0;
+    if (core.get_functional_description().get_type() == CoreType::PIECE_AND_PLATE) {
+        auto dimensions = OpenMagnetics::flatten_dimensions(core.resolve_shape().get_dimensions().value());
+        if (dimensions.contains("B2")) {
+            e.topYoke = dimensions["B2"];
+            e.bottomYoke = yokes - dimensions["B2"];
+        }
+    }
+    e.topYokeY = (e.windowHeight + e.topYoke) / 2.0;
+    e.bottomYokeY = -(e.windowHeight + e.bottomYoke) / 2.0;
+    e.xMid = (e.axisX[0] - e.width[0] / 2.0 + e.axisX[1] + e.width[1] / 2.0) / 2.0;
+    return e;
+}
+
+// D4: each node's share of the core loss, by area x path x (Ae / area)^2.5. Order: leg 0, leg 1, top, bottom.
+std::array<double, 4> ringLossShares(const OpenMagnetics::Core& core, const RingCoreExpected& e) {
+    auto effective = core.get_processed_description()->get_effective_parameters();
+    const double ae = effective.get_effective_area();
+    double yokePath = (effective.get_effective_length() - e.height[0] - e.height[1]) / 2.0;
+    if (!(yokePath > 0)) yokePath = e.coreWidth;
+    auto w = [&](double area, double path) { return area * path * std::pow(ae / area, 2.5); };
+    std::array<double, 4> weights = {w(e.area[0], e.height[0]), w(e.area[1], e.height[1]),
+                                     w(e.topYoke * e.coreDepth, yokePath), w(e.bottomYoke * e.coreDepth, yokePath)};
+    const double total = weights[0] + weights[1] + weights[2] + weights[3];
+    for (auto& weight : weights) weight /= total;
+    return weights;
+}
+
+// D5.1: the gap terms in series with each leg-to-yoke link, [leg][0 = top, 1 = bottom].
+std::array<std::array<double, 2>, 2> ringGapTerms(const OpenMagnetics::Core& core, const RingCoreExpected& e, double ambient) {
+    const double kAir = FluidProperties::getAirProperties(ambient + ThermalDefaults::kConvection_InitialDeltaT / 2.0).thermalConductivity;
+    std::array<std::array<double, 2>, 2> terms{};
+    for (const auto& gap : core.get_functional_description().get_gapping()) {
+        REQUIRE(gap.get_coordinates());
+        const auto c = gap.get_coordinates().value();
+        const size_t leg = std::abs(c[0] - e.axisX[0]) <= std::abs(c[0] - e.axisX[1]) ? 0 : 1;
+        const bool isPlateSpacer = gap.get_type() == GapType::ADDITIVE && core.get_functional_description().get_type() == CoreType::PIECE_AND_PLATE;
+        if (!isPlateSpacer && (gap.get_type() == GapType::ADDITIVE || std::abs(c[1]) <= e.height[leg] / 4.0)) continue;
+        const size_t side = isPlateSpacer || c[1] > 0 ? 0 : 1;
+        double k = kAir;
+        if (isPlateSpacer) {
+            std::string material = OpenMagnetics::Defaults().defaultSpacerMaterial;
+            if (auto elements = core.get_geometrical_description()) {
+                double best = std::numeric_limits<double>::max();
+                for (const auto& element : *elements) {
+                    if (element.get_type() != CoreGeometricalDescriptionElementType::SPACER || !element.get_insulation_material()) continue;
+                    if (std::abs(element.get_coordinates()[0] - e.axisX[leg]) < best) {
+                        best = std::abs(element.get_coordinates()[0] - e.axisX[leg]);
+                        material = std::get<std::string>(element.get_insulation_material().value());
+                    }
+                }
+            }
+            k = OpenMagnetics::resolve_bobbin_material_thermal_conductivity(OpenMagnetics::find_insulation_material_by_name(material)).value;
+        }
+        terms[leg][side] += gap.get_length() / (k * e.area[leg]);
+    }
+    return terms;
+}
+
+size_t nodeNamed(const std::vector<ThermalNetworkNode>& nodes, const std::string& name) {
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        if (nodes[i].name == name) return i;
+    }
+    FAIL("no node named " << name);
+    return nodes.size();
+}
+
+bool isCoreNode(const ThermalNetworkNode& node) {
+    return node.part == ThermalNodePartType::CORE_LATERAL_COLUMN || node.part == ThermalNodePartType::CORE_CENTRAL_COLUMN ||
+           node.part == ThermalNodePartType::CORE_TOP_YOKE || node.part == ThermalNodePartType::CORE_BOTTOM_YOKE;
+}
+
+bool isConvection(const ThermalResistanceElement& r) {
+    return r.type == HeatTransferType::NATURAL_CONVECTION || r.type == HeatTransferType::FORCED_CONVECTION;
+}
+
+TemperatureConfig coreOnlyConfig() {
+    TemperatureConfig config;
+    config.coreOnly = true;
+    return config;
+}
+
+// T1 on a bare ring: nodes, powers, links and exterior of the solved network against the closed forms.
+void checkBareRingCore(const std::string& id, double coreLoss) {
+    INFO(id);
+    auto magnetic = ringFixture(id);
+    const auto core = magnetic.get_core();
+    const auto e = ringCoreExpected(core);
+    const auto base = coreOnlyConfig();
+    auto solved = ringSolve(magnetic, coreLoss, 0, base);
+    const auto& nodes = solved.nodes;
+
+    // D3: column 0, top yoke, bottom yoke, the other leg, then the ambient; both legs lateral, full depth.
+    REQUIRE(nodes.size() == 5);
+    const size_t first = e.column[0] == 0 ? 0 : 1;
+    CHECK(nodes[0].name == "Core_Column_" + std::to_string(e.column[first]));
+    CHECK(nodes[1].name == "Core_Top_Yoke");
+    CHECK(nodes[2].name == "Core_Bottom_Yoke");
+    CHECK(nodes[3].name == "Core_Column_" + std::to_string(e.column[1 - first]));
+    CHECK(nodes[4].part == ThermalNodePartType::AMBIENT);
+    CHECK(nodes[1].part == ThermalNodePartType::CORE_TOP_YOKE);
+    CHECK(nodes[2].part == ThermalNodePartType::CORE_BOTTOM_YOKE);
+    std::array<size_t, 2> legIdx{};
+    for (size_t leg = 0; leg < 2; ++leg) {
+        legIdx[leg] = nodeNamed(nodes, "Core_Column_" + std::to_string(e.column[leg]));
+        const auto& node = nodes[legIdx[leg]];
+        CHECK(node.part == ThermalNodePartType::CORE_LATERAL_COLUMN);
+        CHECK(node.physicalCoordinates[0] == e.axisX[leg]);
+        CHECK(node.physicalCoordinates[1] == 0.0);
+        CHECK_THAT(node.dimensions.depth, WithinRel(e.depth[leg], 1e-12));
+    }
+    const size_t top = 1, bottom = 2;
+    CHECK_THAT(nodes[top].physicalCoordinates[0], WithinRel(e.xMid, 1e-12));
+    CHECK_THAT(nodes[top].physicalCoordinates[1], WithinRel(e.topYokeY, 1e-12));
+    CHECK_THAT(nodes[bottom].physicalCoordinates[1], WithinRel(e.bottomYokeY, 1e-12));
+    CHECK_THAT(nodes[top].dimensions.depth, WithinRel(e.coreDepth, 1e-12));
+
+    // D4: the loss split.
+    const auto shares = ringLossShares(core, e);
+    CHECK_THAT(nodes[legIdx[0]].powerDissipation, WithinRel(coreLoss * shares[0], 1e-12));
+    CHECK_THAT(nodes[legIdx[1]].powerDissipation, WithinRel(coreLoss * shares[1], 1e-12));
+    CHECK_THAT(nodes[top].powerDissipation, WithinRel(coreLoss * shares[2], 1e-12));
+    CHECK_THAT(nodes[bottom].powerDissipation, WithinRel(coreLoss * shares[3], 1e-12));
+
+    // D5.1: four leg-to-yoke links, with the gaps and spacers in series.
+    const double k = OpenMagnetics::resolve_core_material_heat_conductivity(OpenMagnetics::Core(core).resolve_material()).value;
+    const auto gaps = ringGapTerms(core, e, base.ambientTemperature);
+    if (id == "F-UI-GAP" || id == "F-UI-SPACER" || id == "F-UI-SPACER-ELEMENT") {
+        CHECK(gaps[0][0] > 0);   // the gap under test sits at the plate, in series with the top link
+    }
+    size_t conductionLinks = 0;
+    for (const auto& r : solved.resistances) {
+        if (r.type == HeatTransferType::CONDUCTION) ++conductionLinks;
+    }
+    CHECK(conductionLinks == 4);
+    for (size_t leg = 0; leg < 2; ++leg) {
+        for (size_t side = 0; side < 2; ++side) {
+            const double thickness = side == 0 ? e.topYoke : e.bottomYoke;
+            const double expected = (e.height[leg] / 2.0 + thickness / 2.0) / (k * e.area[leg]) +
+                                    std::abs(e.axisX[leg] - e.xMid) / (k * thickness * e.coreDepth) + gaps[leg][side];
+            size_t found = 0;
+            for (const auto& r : solved.resistances) {
+                if (r.type != HeatTransferType::CONDUCTION || r.nodeFromId != legIdx[leg] || r.nodeToId != (side == 0 ? top : bottom)) continue;
+                ++found;
+                CHECK(r.quadrantFrom == (side == 0 ? ThermalNodeFace::TANGENTIAL_LEFT : ThermalNodeFace::TANGENTIAL_RIGHT));
+                CHECK(r.quadrantTo == (side == 0 ? ThermalNodeFace::TANGENTIAL_RIGHT : ThermalNodeFace::TANGENTIAL_LEFT));
+                CHECK_THAT(r.resistance, WithinRel(expected, 1e-12));
+            }
+            CHECK(found == 1);
+        }
+    }
+
+    // D5.8: the exterior areas; after the solve each film is the solver's own at the node's temperature.
+    std::map<std::pair<size_t, ThermalNodeFace>, double> expectedAreas;
+    expectedAreas[{top, ThermalNodeFace::TANGENTIAL_LEFT}] = e.coreWidth * e.coreDepth;
+    expectedAreas[{top, ThermalNodeFace::RADIAL_OUTER}] = 2.0 * (e.coreWidth + e.coreDepth) * e.topYoke;
+    expectedAreas[{bottom, ThermalNodeFace::TANGENTIAL_RIGHT}] = e.coreWidth * e.coreDepth;
+    expectedAreas[{bottom, ThermalNodeFace::RADIAL_OUTER}] = 2.0 * (e.coreWidth + e.coreDepth) * e.bottomYoke;
+    for (size_t leg = 0; leg < 2; ++leg) {
+        const double roomRim = e.isRound[leg] ? std::numbers::pi * e.width[leg] / 2.0 : e.depth[leg] + 2.0 * e.width[leg];
+        expectedAreas[{legIdx[leg], ThermalNodeFace::RADIAL_OUTER}] = roomRim * e.windowHeight;
+    }
+    const size_t ambientIdx = nodes.size() - 1;
+    size_t convections = 0, radiations = 0;
+    for (const auto& r : solved.resistances) {
+        if (r.type == HeatTransferType::CONDUCTION) continue;
+        REQUIRE(r.nodeToId == ambientIdx);
+        REQUIRE(isCoreNode(nodes[r.nodeFromId]));
+        const double tNode = nodes[r.nodeFromId].temperature;
+        if (isConvection(r)) {
+            ++convections;
+            auto expectedArea = expectedAreas.find({r.nodeFromId, r.quadrantFrom});
+            REQUIRE(expectedArea != expectedAreas.end());
+            CHECK_THAT(r.area, WithinRel(expectedArea->second, 1e-12));
+            const double h = ThermalResistance::calculateNaturalConvectionCoefficient(tNode, base.ambientTemperature, e.coreHeight,
+                                                                                      SurfaceOrientation::VERTICAL);
+            CHECK_THAT(r.resistance * r.area, WithinRel(1.0 / h, 1e-9));
+        } else {
+            REQUIRE(r.type == HeatTransferType::RADIATION);
+            ++radiations;
+            const double h = ThermalResistance::calculateRadiationCoefficient(tNode, base.ambientTemperature, base.surfaceEmissivity);
+            CHECK_THAT(r.resistance * r.area, WithinRel(1.0 / h, 1e-9));
+        }
+    }
+    CHECK(convections == expectedAreas.size());
+    CHECK(radiations == expectedAreas.size());
+    CHECK_THAT(solved.heatToAmbient, WithinRel(solved.injected, 0.02));
+}
+
+}  // namespace
+
+TEST_CASE("Ring: bare core parts", "[temperature][ring-network]") {
+    // T1 (bare), T8 (names on a bare ring): a core-only ring of every two-leg family.
+    auto& settings = Settings::GetInstance();
+    for (const std::string id : {"F-UI-A", "F-U1", "F-UR", "F-UT", "F-C", "F-UI-GAP", "F-UI-SPACER", "F-UI-SPACER-ELEMENT"}) {
+        settings.reset();
+        checkBareRingCore(id, 2.0);
+    }
+    settings.reset();
+}
+
+TEST_CASE("Ring: an E core keeps its concentric nodes", "[temperature][ring-network]") {
+    // T8: the ring network runs on the two-leg families only; a core-only E core keeps its centre column.
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto fixture = shellFixture("F-SHELL-E");
+    auto solved = ringSolve(fixture.magnetic, 1.0, 0, coreOnlyConfig());
+    CHECK(solved.nodes[nodeNamed(solved.nodes, "Core_Column_0")].part == ThermalNodePartType::CORE_CENTRAL_COLUMN);
+    settings.reset();
+}
+
+TEST_CASE("Ring: heatsink and cold plate on a bare ring", "[temperature][ring-network]") {
+    // T11: the heatsink sits on the top yoke's plate, the cold plate under the bottom yoke's, each over
+    // coreWidth x coreDepth; the heat still balances.
+    auto& settings = Settings::GetInstance();
+    for (const bool isHeatsink : {true, false}) {
+        settings.reset();
+        auto magnetic = ringFixture("F-UI-A");
+        const auto e = ringCoreExpected(magnetic.get_core());
+        MAS::Cooling cooling;
+        if (isHeatsink) {
+            cooling.set_thermal_resistance(2.5);
+        } else {
+            cooling.set_maximum_temperature(40.0);
+        }
+        cooling.set_interface_thermal_resistance(3.0);
+        cooling.set_interface_thickness(0.0001);
+        MAS::Dimensions dimensions;
+        dimensions.set_width(0.1);
+        dimensions.set_height(0.1);
+        dimensions.set_depth(0.02);
+        cooling.set_dimensions(dimensions);
+        auto base = coreOnlyConfig();
+        base.masCooling = cooling;
+        auto solved = ringSolve(magnetic, 2.0, 0, base);
+        const size_t sink = nodeNamed(solved.nodes, isHeatsink ? "Heatsink" : "ColdPlate");
+        const size_t yoke = nodeNamed(solved.nodes, isHeatsink ? "Core_Top_Yoke" : "Core_Bottom_Yoke");
+        size_t contacts = 0;
+        for (const auto& r : solved.resistances) {
+            if (!((r.nodeFromId == sink && r.nodeToId == yoke) || (r.nodeFromId == yoke && r.nodeToId == sink))) continue;
+            ++contacts;
+            CHECK_THAT(r.area, WithinRel(e.coreWidth * e.coreDepth, 1e-12));
+        }
+        CHECK(contacts == 1);
+        CHECK_THAT(solved.heatToAmbient, WithinRel(solved.injected, 0.02));
+    }
+    settings.reset();
+}
+
+TEST_CASE("Ring: a core-only sentinel ring", "[temperature][ring-network]") {
+    // T17: the cross-referencer's stand-in (no bobbin, no wire, no layout) solves core-only on the ring network.
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto magnetic = ringFixture("F-UI-SENTINEL");
+    RingSolved solved;
+    REQUIRE_NOTHROW(solved = ringSolve(magnetic, 2.0, 0, coreOnlyConfig()));
+    CHECK(solved.nodes[nodeNamed(solved.nodes, "Core_Column_0")].part == ThermalNodePartType::CORE_LATERAL_COLUMN);
+    CHECK(solved.nodes[nodeNamed(solved.nodes, "Core_Column_1")].part == ThermalNodePartType::CORE_LATERAL_COLUMN);
+    CHECK_THAT(solved.heatToAmbient, WithinRel(solved.injected, 0.02));
+    settings.reset();
+}
+
+TEST_CASE("Ring: radiation off on a bare ring", "[temperature][ring-network]") {
+    // T18: with includeRadiation off, the ring network holds no radiation resistor.
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto magnetic = ringFixture("F-UI-A");
+    auto base = coreOnlyConfig();
+    base.includeRadiation = false;
+    auto solved = ringSolve(magnetic, 2.0, 0, base);
+    for (const auto& r : solved.resistances) {
+        CHECK(r.type != HeatTransferType::RADIATION);
+    }
+    CHECK_THAT(solved.heatToAmbient, WithinRel(solved.injected, 0.02));
     settings.reset();
 }
