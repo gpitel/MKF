@@ -4605,7 +4605,8 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
         size_t rank;                   // 0: the near (lower-x) coil's front, facing leg 1; 1: the far coil's, facing leg 0
         double surface;                // a lone front's: what it faces across the window
         bool throughWall;
-        double height;
+        double height;                 // the summed height of its strips
+        double y0, y1;                 // where it starts and ends
     };
     std::vector<Run> runs;
     bool isRunOpen = false;   // the previous strip extended the last run
@@ -4633,9 +4634,10 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
             isRunOpen = true;
             if (continues && runs.back().front == nearFront && runs.back().farFront == farFront) {
                 runs.back().height += yb - ya;
+                runs.back().y1 = yb;
             }
             else {
-                runs.push_back({nearFront, farFront, 0, 0.0, false, yb - ya});
+                runs.push_back({nearFront, farFront, 0, 0.0, false, yb - ya, ya, yb});
             }
             continue;
         }
@@ -4650,9 +4652,10 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
         if (continues && runs.back().front == front && !runs.back().farFront && runs.back().surface == surface &&
             runs.back().throughWall == throughWall) {
             runs.back().height += yb - ya;
+            runs.back().y1 = yb;
         }
         else {
-            runs.push_back({front, nullptr, rank, surface, throughWall, yb - ya});
+            runs.push_back({front, nullptr, rank, surface, throughWall, yb - ya, ya, yb});
         }
     }
     // How much of each front's face the runs cover, so a face never conducts more than it exposes.
@@ -4675,6 +4678,19 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
         const auto& node = _nodes[nodeIdx];
         return ringWindowShare(node, face) * node.getQuadrant(face)->surfaceArea / node.dimensions.height;
     };
+    // The radiation of each linked run, pushed once every run of its group is known: a group is the runs between the
+    // two coils' fronts, or the lone-front runs of one coil that face the same leg face or former.
+    struct RunRadiation {
+        size_t from;
+        ThermalNodeFace fromFace;
+        size_t to;                      // the far front, or the leg across
+        ThermalNodeFace toFace;
+        double area;                    // the exchange's area
+        double fromArea, toArea;        // each end's own run area; toArea is 0 for a lone front
+        double fromEmissivity, toEmissivity;
+        double gap, depth, y0, y1;
+    };
+    std::map<std::tuple<bool, size_t, double, bool>, std::vector<RunRadiation>> radiationGroups;
     for (const auto& run : runs) {
         if (run.farFront) {
             // D5.5, decision 2, L7: the coil-to-coil link. Each front's own film and air wedge up to the gap's
@@ -4698,13 +4714,9 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
             conductingArea[{nearIdx, nearFace}] += nearArea;
             conductingArea[{farIdx, farFace}] += farArea;
             if (_config.includeRadiation && gap > 0) {
-                const double f = alignedRectanglesViewFactor(std::min(windowDepth(nearIdx, nearFace), windowDepth(farIdx, farFace)),
-                                                             run.height, gap);
-                const double nearEmissivity = emissivityOf(nearIdx, nearFace), farEmissivity = emissivityOf(farIdx, farFace);
-                pushRadiation(nearIdx, nearFace, farIdx, std::min(nearArea, farArea),
-                              exchangeEmissivity(nearEmissivity, f, farEmissivity), farFace);
-                pushRadiation(nearIdx, nearFace, ambientIdx, (1.0 - f) * nearArea, nearEmissivity);
-                pushRadiation(farIdx, farFace, ambientIdx, (1.0 - f) * farArea, farEmissivity);
+                radiationGroups[{true, 0, 0.0, false}].push_back(
+                    {nearIdx, nearFace, farIdx, farFace, std::min(nearArea, farArea), nearArea, farArea, emissivityOf(nearIdx, nearFace),
+                     emissivityOf(farIdx, farFace), gap, std::min(windowDepth(nearIdx, nearFace), windowDepth(farIdx, farFace)), run.y0, run.y1});
             }
             continue;
         }
@@ -4727,15 +4739,34 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
         const size_t otherIdx = legNodeIndex(other.columnIndex);
         push(nodeIdx, face, otherIdx, HeatTransferType::CONDUCTION, area, gap, resistance, 0.0);
         conductingArea[{nodeIdx, face}] += area;
-        // The radiation half: to the leg or former face across, taken as the same rectangle at the run's gap (a lower
-        // bound), and to the room through the window's open ends over the rest of the run's area. At gap 0 the view
-        // factor is undefined and the face touches what it would see, so there is none (ruled 2026-12-06).
+        // The radiation half: to the leg or former face across, and to the room through the window's open ends over
+        // the rest of the run's area. At gap 0 the view factor is undefined and the face touches what it would see, so
+        // there is none (ruled 2026-12-06).
         if (_config.includeRadiation && gap > 0) {
-            const double depth = ringWindowShare(node, face) * faceArea / node.dimensions.height;
-            const double f = alignedRectanglesViewFactor(depth, run.height, gap);
-            const double e = emissivityOf(nodeIdx, face);
-            pushRadiation(nodeIdx, face, otherIdx, area, exchangeEmissivity(e, f, _config.surfaceEmissivity));
-            pushRadiation(nodeIdx, face, ambientIdx, (1.0 - f) * area, e);
+            radiationGroups[{false, run.rank, run.surface, run.throughWall}].push_back(
+                {nodeIdx, face, otherIdx, ThermalNodeFace::NONE, area, area, 0.0, emissivityOf(nodeIdx, face), _config.surfaceEmissivity, gap,
+                 windowDepth(nodeIdx, face), run.y0, run.y1});
+        }
+    }
+    for (const auto& [group, members] : radiationGroups) {
+        // Ruled 2026-12-06: envelope F. A strip mid-window sees the whole of what faces it, not only its own strip, so
+        // one F serves every run of a group: the aligned rectangles as tall as the group's span, as deep as its
+        // shallowest front, at its area-weighted mean gap. With one run (a taped layer facing a taped layer) this is
+        // the run's own rectangle.
+        double low = std::numeric_limits<double>::max(), high = -std::numeric_limits<double>::max();
+        double depth = std::numeric_limits<double>::max(), gapArea = 0, area = 0;
+        for (const auto& m : members) {
+            low = std::min(low, m.y0);
+            high = std::max(high, m.y1);
+            depth = std::min(depth, m.depth);
+            gapArea += m.gap * m.area;
+            area += m.area;
+        }
+        const double f = alignedRectanglesViewFactor(depth, high - low, gapArea / area);
+        for (const auto& m : members) {
+            pushRadiation(m.from, m.fromFace, m.to, m.area, exchangeEmissivity(m.fromEmissivity, f, m.toEmissivity), m.toFace);
+            pushRadiation(m.from, m.fromFace, ambientIdx, (1.0 - f) * m.fromArea, m.fromEmissivity);
+            if (m.toFace != ThermalNodeFace::NONE) pushRadiation(m.to, m.toFace, ambientIdx, (1.0 - f) * m.toArea, m.toEmissivity);
         }
     }
 

@@ -2887,9 +2887,10 @@ TEST_CASE("Ring: aligned rectangles view factor", "[temperature][ring-network]")
 
 TEST_CASE("Ring: window radiation in closed form", "[temperature][ring-network]") {
     // D5.5, C55: each single-front run radiates to the bare leg across the window with the two-surface exchange
-    // emissivity of the aligned-rectangle F (depth s x A / h by the run's height at the run's gap), over the run's
-    // conducted area, and to the room through the window's open ends with the face's own emissivity over (1 - F) of
-    // it. After the solve each resistor is 1 / (h_rad(T_from, T_to, emissivity) x area).
+    // emissivity of the aligned-rectangle F, over the run's conducted area, and to the room through the window's open
+    // ends with the face's own emissivity over (1 - F) of it. Envelope F (ruled 2026-12-06): one F for every run that
+    // faces the bare leg, the rectangle s x A / h deep, as tall as the span from the lowest to the highest of those runs,
+    // at their area-weighted mean gap. After the solve each resistor is 1 / (h_rad(T_from, T_to, emissivity) x area).
     auto& settings = Settings::GetInstance();
     settings.reset();
     auto magnetic = ringFixture("F-UI-A");
@@ -2921,7 +2922,7 @@ TEST_CASE("Ring: window radiation in closed form", "[temperature][ring-network]"
     std::vector<double> ys;
     for (const auto& it : items) { ys.push_back(it.y0); ys.push_back(it.y1); }
     std::sort(ys.begin(), ys.end());
-    std::map<size_t, std::vector<double>> runsOf;
+    std::map<size_t, std::vector<std::array<double, 3>>> runsOf;   // front -> its runs' (height, y0, y1)
     size_t lastFront = items.size();
     for (size_t b = 0; b + 1 < ys.size(); ++b) {
         if (ys[b + 1] - ys[b] <= 1e-7) continue;
@@ -2931,26 +2932,50 @@ TEST_CASE("Ring: window radiation in closed form", "[temperature][ring-network]"
             if (items[k].y0 < ym && ym < items[k].y1 && (front == items.size() || items[k].x1 > items[front].x1)) front = k;
         }
         if (front == items.size()) { lastFront = items.size(); continue; }
-        if (front == lastFront) runsOf[front].back() += ys[b + 1] - ys[b];
-        else runsOf[front].push_back(ys[b + 1] - ys[b]);
+        if (front == lastFront) {
+            runsOf[front].back()[0] += ys[b + 1] - ys[b];
+            runsOf[front].back()[2] = ys[b + 1];
+        }
+        else {
+            runsOf[front].push_back({ys[b + 1] - ys[b], ys[b], ys[b + 1]});
+        }
         lastFront = front;
     }
+    const double depth = std::min(2.0 * f.halfDepth, e.coreDepth);
+    // The envelope: every exposed front's runs, their span and their area-weighted mean gap.
+    double low = std::numeric_limits<double>::max(), high = -low, gapArea = 0, runArea = 0;
+    auto exposedOf = [&](size_t k) {
+        const auto& node = s.nodes[items[k].nodeIdx];
+        const double faceArea = node.dimensions.height * wrapAt(node.physicalCoordinates[0] - e.axisX[0] + node.dimensions.width / 2.0, f, false);
+        return exposureOf(s, items[k].nodeIdx, ThermalNodeFace::RADIAL_OUTER, faceArea);
+    };
+    auto runAreaOf = [&](size_t k, double h, const std::vector<std::array<double, 3>>& runs) {
+        double cover = 0;
+        for (const auto& run : runs) cover += run[0] / s.nodes[items[k].nodeIdx].dimensions.height;
+        return depth * h * std::min(1.0, exposedOf(k) / cover);
+    };
+    for (const auto& [k, runs] : runsOf) {
+        if (!(exposedOf(k) > 0)) continue;
+        for (const auto& run : runs) {
+            low = std::min(low, run[1]);
+            high = std::max(high, run[2]);
+            gapArea += (farFaceX - items[k].x1) * runAreaOf(k, run[0], runs);
+            runArea += runAreaOf(k, run[0], runs);
+        }
+    }
+    REQUIRE(runArea > 0);
+    const double F = viewFactor(depth, high - low, gapArea / runArea);
+    std::cout << std::setprecision(6) << "F-UI-A: envelope " << high - low << " m tall, mean gap " << gapArea / runArea << " m: F " << F << std::endl;
     size_t checkedAcross = 0, checkedOpen = 0;
     for (const auto& [k, runs] : runsOf) {
         const size_t nodeIdx = items[k].nodeIdx;
         const auto& node = s.nodes[nodeIdx];
-        const double faceArea = node.dimensions.height * wrapAt(node.physicalCoordinates[0] - e.axisX[0] + node.dimensions.width / 2.0, f, false);
-        const double exposed = exposureOf(s, nodeIdx, ThermalNodeFace::RADIAL_OUTER, faceArea);
-        if (!(exposed > 0)) continue;
-        double cover = 0;
-        for (double h : runs) cover += h / node.dimensions.height;
-        const double depth = std::min(2.0 * f.halfDepth, e.coreDepth);
+        if (!(exposedOf(k) > 0)) continue;
         const double gap = farFaceX - items[k].x1;
         REQUIRE(gap > 0);
         std::vector<std::pair<double, double>> across, open;   // expected (area, emissivity)
-        for (double h : runs) {
-            const double area = depth * h * std::min(1.0, exposed / cover);
-            const double F = viewFactor(depth, h, gap);
+        for (const auto& run : runs) {
+            const double area = runAreaOf(k, run[0], runs);
             across.push_back({area, 1.0 / ((1.0 - e1) / e1 + 1.0 / F + (1.0 - e2) / e2)});
             open.push_back({(1.0 - F) * area, e1});
         }
@@ -3128,6 +3153,7 @@ struct WindowRun {
     double height = 0;
     double surface = 0;
     bool throughWall = false;
+    double y0 = 0, y1 = 0;
 };
 
 std::vector<WindowRun> windowRuns(const RingSolved& s, const TwoCoilRing& ring, const std::vector<CoilItem>& items,
@@ -3169,10 +3195,13 @@ std::vector<WindowRun> windowRuns(const RingSolved& s, const TwoCoilRing& ring, 
             }
         }
         strip.height = ys[b + 1] - ys[b];
+        strip.y0 = ys[b];
+        strip.y1 = ys[b + 1];
         isOpen = true;
         if (continues && runs.back().near == strip.near && runs.back().far == strip.far && runs.back().surface == strip.surface &&
             runs.back().throughWall == strip.throughWall) {
             runs.back().height += strip.height;
+            runs.back().y1 = strip.y1;
         } else {
             runs.push_back(strip);
         }
@@ -3469,10 +3498,12 @@ TEST_CASE("Ring: a bobbin list gives the scalar record's network", "[temperature
 
 TEST_CASE("Ring: the coil-to-coil link in closed form", "[temperature][ring-network]") {
     // T3e on F-UI-AB. Per run with both fronts exposed: one CONDUCTION resistor between the fronts, Rface(near, g / 2, sN)
-    // + Rface(far, g / 2, sF) over the smaller front area; one RADIATION resistor between them over the same area with
-    // the effective emissivity of the aligned-rectangle F (the shorter front's window depth by the run's height, g
-    // apart); one RADIATION resistor from each front to ambient over (1 - F) of its own run area (each 1e-9). Nothing
-    // else joins the coils. With equal coils the heat through the pairs sums to 0 (1e-9 W).
+    // + Rface(far, g / 2, sF) over the smaller front area, and one RADIATION resistor between them over the same area
+    // (each 1e-9). Envelope F (ruled 2026-12-06): every one of those runs takes the same F, the aligned rectangles as
+    // deep as the shorter front's window depth, as tall as the span from the lowest to the highest of the runs, at
+    // their area-weighted mean gap; the RADIATION resistor's exchange emissivity uses it, and each front radiates to
+    // ambient over (1 - F) of its own run area. Nothing else joins the coils. With equal coils the heat through the
+    // pairs sums to 0 (1e-9 W). F-UI-AB's fronts are round turns, so it has one run per facing pair of turns.
     auto& settings = Settings::GetInstance();
     settings.reset();
     auto magnetic = ringFixture("F-UI-AB");
@@ -3501,29 +3532,47 @@ TEST_CASE("Ring: the coil-to-coil link in closed form", "[temperature][ring-netw
             if (k != kNoItem) cover[items[k].nodeIdx] += run.height / s.nodes[items[k].nodeIdx].dimensions.height;
         }
     }
-    size_t pairRuns = 0, crossConduction = 0, crossRadiation = 0;
+    size_t crossConduction = 0, crossRadiation = 0;
+    std::set<double> crossEmissivities;
     for (const auto& r : s.resistances) {
         if (!isCrossCoil(s, r)) continue;
         crossConduction += r.type == HeatTransferType::CONDUCTION;
         crossRadiation += r.type == HeatTransferType::RADIATION;
         CHECK((r.type == HeatTransferType::CONDUCTION || r.type == HeatTransferType::RADIATION));
+        if (r.type == HeatTransferType::RADIATION) crossEmissivities.insert(r.emissivity);
     }
+    struct PairRun {
+        size_t nearIdx, farIdx;
+        double areaNear, areaFar, gap;
+    };
+    std::vector<PairRun> pairs;
+    double low = std::numeric_limits<double>::max(), high = -low, gapArea = 0, linkArea = 0;
+    const double depth = std::min(std::min(2.0 * ring.formers[0]->halfDepth, ring.e.coreDepth), std::min(2.0 * ring.formers[1]->halfDepth, ring.e.coreDepth));
     for (const auto& run : runs) {
         if (run.near == kNoItem || run.far == kNoItem) continue;
-        ++pairRuns;
         const size_t nearIdx = items[run.near].nodeIdx, farIdx = items[run.far].nodeIdx;
-        const auto& nearNode = s.nodes[nearIdx];
-        const auto& farNode = s.nodes[farIdx];
-        INFO(nearNode.name << " faces " << farNode.name << " over " << run.height);
-        const double areaNear = windowAreaOver(nearNode, ring, 0, run.height) * std::min(1.0, exposure(nearIdx, windowFaceOf(0)) / cover.at(nearIdx));
-        const double areaFar = windowAreaOver(farNode, ring, 1, run.height) * std::min(1.0, exposure(farIdx, windowFaceOf(1)) / cover.at(farIdx));
+        const double areaNear = windowAreaOver(s.nodes[nearIdx], ring, 0, run.height) * std::min(1.0, exposure(nearIdx, windowFaceOf(0)) / cover.at(nearIdx));
+        const double areaFar = windowAreaOver(s.nodes[farIdx], ring, 1, run.height) * std::min(1.0, exposure(farIdx, windowFaceOf(1)) / cover.at(farIdx));
         const double gap = items[run.far].x0 - items[run.near].x1;
         REQUIRE(gap > 0);
+        pairs.push_back({nearIdx, farIdx, areaNear, areaFar, gap});
+        low = std::min(low, run.y0);
+        high = std::max(high, run.y1);
+        gapArea += gap * std::min(areaNear, areaFar);
+        linkArea += std::min(areaNear, areaFar);
+    }
+    REQUIRE(!pairs.empty());
+    const double F = viewFactorExpected(depth, high - low, gapArea / linkArea);
+    const double exchange = 1.0 / ((1.0 - eNear) / eNear + 1.0 / F + (1.0 - eFar) / eFar);
+    std::cout << std::setprecision(6) << "F-UI-AB: " << pairs.size() << " run(s) with both fronts exposed; envelope " << depth << " m deep, "
+              << high - low << " m tall, mean gap " << gapArea / linkArea << " m: F " << F << " (one run's own rectangle gave "
+              << viewFactorExpected(depth, (high - low) / static_cast<double>(pairs.size()), gapArea / linkArea) << ")" << std::endl;
+    for (const auto& [nearIdx, farIdx, areaNear, areaFar, gap] : pairs) {
+        const auto& nearNode = s.nodes[nearIdx];
+        const auto& farNode = s.nodes[farIdx];
+        INFO(nearNode.name << " faces " << farNode.name);
         const double expectedR = roundWindowFaceResistance(magnetic, nearNode, ring, 0, gap / 2.0, areaNear / faceArea(nearIdx), kAir) +
                                  roundWindowFaceResistance(magnetic, farNode, ring, 1, gap / 2.0, areaFar / faceArea(farIdx), kAir);
-        const double depth = std::min(std::min(2.0 * ring.formers[0]->halfDepth, ring.e.coreDepth), std::min(2.0 * ring.formers[1]->halfDepth, ring.e.coreDepth));
-        const double F = viewFactorExpected(depth, run.height, gap);
-        const double exchange = 1.0 / ((1.0 - eNear) / eNear + 1.0 / F + (1.0 - eFar) / eFar);
         const ThermalResistanceElement* conduction = nullptr;
         const ThermalResistanceElement* radiation = nullptr;
         for (const auto& r : s.resistances) {
@@ -3553,11 +3602,69 @@ TEST_CASE("Ring: the coil-to-coil link in closed form", "[temperature][ring-netw
             CHECK_THAT(open->resistance * open->area, WithinRel(1.0 / hRadExpected(s.nodes[idx].temperature, base.ambientTemperature, emissivity), 1e-9));
         }
     }
-    std::cout << "F-UI-AB: " << pairRuns << " run(s) with both fronts exposed" << std::endl;
-    CHECK(pairRuns > 0);
-    CHECK(crossConduction == pairRuns);
-    CHECK(crossRadiation == pairRuns);
+    // every run between the two coils carries the same F: one exchange emissivity
+    CHECK(crossEmissivities.size() == 1);
+    CHECK(crossConduction == pairs.size());
+    CHECK(crossRadiation == pairs.size());
     CHECK(std::abs(heatAcrossTheWindow(s, ring.e)) < 1e-9);
+    settings.reset();
+}
+
+TEST_CASE("Ring: taped fronts share one run", "[temperature][ring-network]") {
+    // T3e on F-UI-TAPE, whose coils each end on a tape the engine lays over the foil: the facing fronts are single
+    // nodes, so the two coils meet in exactly one run, with one CONDUCTION and one RADIATION resistor between the two
+    // tapes. Its F is the run's own rectangle (the envelope of one run): the exchange emissivity uses it, and each tape
+    // radiates to ambient over (1 - F) of the link's area (1e-9).
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto magnetic = ringFixture("F-UI-TAPE");
+    auto s = ringSolve(magnetic, 2.0, 0.01);
+    const auto ring = twoCoilRing(magnetic, s);
+    const size_t ambientIdx = s.nodes.size() - 1;
+    const auto items = coilItems(s.nodes);
+    auto exposure = [&](size_t nodeIdx, ThermalNodeFace face) {
+        const auto& node = s.nodes[nodeIdx];
+        return exposureAcross(s, nodeIdx, face, node.dimensions.height * windowFaceLength(node, ring, legRankOf(node, ring.e)));
+    };
+    std::vector<WindowRun> pairRuns;
+    for (const auto& run : windowRuns(s, ring, items, exposure)) {
+        if (run.near != kNoItem && run.far != kNoItem) pairRuns.push_back(run);
+    }
+    REQUIRE(pairRuns.size() == 1);
+    const auto& run = pairRuns[0];
+    const size_t nearIdx = items[run.near].nodeIdx, farIdx = items[run.far].nodeIdx;
+    CHECK(s.nodes[nearIdx].part == ThermalNodePartType::INSULATION_LAYER);
+    CHECK(s.nodes[farIdx].part == ThermalNodePartType::INSULATION_LAYER);
+    std::vector<const ThermalResistanceElement*> conductions, radiations;
+    for (const auto& r : s.resistances) {
+        if (!isCrossCoil(s, r)) continue;
+        (r.type == HeatTransferType::CONDUCTION ? conductions : radiations).push_back(&r);
+    }
+    REQUIRE(conductions.size() == 1);
+    REQUIRE(radiations.size() == 1);
+    const double gap = items[run.far].x0 - items[run.near].x1;
+    REQUIRE(gap > 0);
+    const double depth = std::min(std::min(2.0 * ring.formers[0]->halfDepth, ring.e.coreDepth), std::min(2.0 * ring.formers[1]->halfDepth, ring.e.coreDepth));
+    const double F = viewFactorExpected(depth, run.y1 - run.y0, gap);
+    std::cout << std::setprecision(6) << "F-UI-TAPE: one run " << run.y1 - run.y0 << " m tall at " << gap << " m: F " << F << std::endl;
+    const double area = conductions[0]->area;   // equal coils: the two fronts' run areas are equal
+    CHECK_THAT(radiations[0]->area, WithinRel(area, 1e-9));
+    std::array<double, 2> emissivities{};
+    for (size_t side = 0; side < 2; ++side) {
+        const size_t idx = side == 0 ? nearIdx : farIdx;
+        const ThermalResistanceElement* open = nullptr;
+        for (const auto& r : s.resistances) {
+            if (r.type == HeatTransferType::RADIATION && r.nodeFromId == idx && r.quadrantFrom == windowFaceOf(side) && r.nodeToId == ambientIdx &&
+                isClose(r.area, (1.0 - F) * area, 1e-9)) {
+                open = &r;
+            }
+        }
+        INFO("open end of " << s.nodes[idx].name);
+        REQUIRE(open != nullptr);
+        emissivities[side] = open->emissivity;
+    }
+    const double exchange = 1.0 / ((1.0 - emissivities[0]) / emissivities[0] + 1.0 / F + (1.0 - emissivities[1]) / emissivities[1]);
+    CHECK_THAT(radiations[0]->emissivity, WithinRel(exchange, 1e-9));
     settings.reset();
 }
 
