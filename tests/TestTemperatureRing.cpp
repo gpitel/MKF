@@ -14,6 +14,11 @@
 #include "constructive_models/Bobbin.h"
 #include "constructive_models/Magnetic.h"
 #include "advisers/MagneticFilter.h"
+#include "advisers/CoreAdviser.h"
+#include "physical_models/CoreLosses.h"
+#include "physical_models/MagnetizingInductance.h"
+#include "physical_models/WindingOhmicLosses.h"
+#include "physical_models/WindingSkinEffectLosses.h"
 #include "support/Settings.h"
 #include "support/Utils.h"
 #include "support/Exceptions.h"
@@ -337,6 +342,17 @@ OpenMagnetics::Core uiCore(const json& gapping = json::array()) {
     return OpenMagneticsTesting::get_quick_core(kUiShape, gapping, 1, kUiMaterial);
 }
 
+// One gap per leg of a two-leg core, in column order: `first` on the first leg, `second` on the other.
+// (get_ground_gap and get_spacer_gap state three, for a three-leg core.) Given without coordinates, the
+// core places each at its leg's end against the plate.
+json gapPerLeg(const json& first, const json& second) {
+    return json::array({first, second});
+}
+
+json gapJson(const std::string& type, double length) {
+    return json{{"type", type}, {"length", length}};
+}
+
 json uiQuickBobbin(const OpenMagnetics::Core& core) {
     return toJson(OpenMagnetics::Bobbin::create_quick_bobbin(core, 0.001, 0.001));
 }
@@ -460,8 +476,9 @@ OpenMagnetics::Magnetic ringFixture(const std::string& id) {
     }
 
     // UI 93/76/16 with a window per leg. The first leg is column 0, at x = 0.
-    auto core = (id == "F-UI-GAP") ? uiCore(OpenMagneticsTesting::get_ground_gap(0.001))
-              : (id == "F-UI-SPACER" || id == "F-UI-SPACER-ELEMENT") ? uiCore(OpenMagneticsTesting::get_spacer_gap(0.00025))
+    const double residual = Constants().residualGap;
+    auto core = (id == "F-UI-GAP") ? uiCore(gapPerLeg(gapJson("subtractive", 0.001), gapJson("residual", residual)))
+              : (id == "F-UI-SPACER" || id == "F-UI-SPACER-ELEMENT") ? uiCore(gapPerLeg(gapJson("additive", 0.00025), gapJson("additive", 0.00025)))
               : uiCore();
     if (id == "F-UI-SPACER-ELEMENT") {
         core = withSpacerElements(core, 0.00025);
@@ -1050,6 +1067,199 @@ void dumpShell(const std::string& id) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// T19: the advisers' temperature verdicts
+// ---------------------------------------------------------------------------------------------
+
+// One core of the T19 list, at its own excitation: a 100 kHz triangular current of `peakToPeak` amperes
+// in `turns` turns, 25 C ambient, 3C95 with a 1 mm ground gap. Calibrated once (2026-12-06, a scan of
+// 1-16 A on this tree): at 4 A every core but the UI ones rises 12-20 K at the core stage and 13-30 K at
+// the coil stage; the UI cores, solved core-only at the core stage, take 6 A for the same. Three ring
+// cores also run hot (8 A: hot spots of 75-108 C), within reach of the 130 C limit, so a ring change can
+// flip their verdict.
+struct AdviserCase {
+    std::string shape;
+    int64_t turns;
+    double peakToPeak;
+};
+
+const std::vector<AdviserCase> kAdviserCases = {
+    {"U 93/76/30", 20, 4.0}, {"U 81/39/20", 20, 4.0}, {"U 79/129/31", 20, 4.0}, {"U 79/129/31", 20, 8.0}, {"U 15/11/6", 20, 4.0},
+    {"UI 93/76/16", 20, 6.0}, {"UI 93/76/30", 20, 6.0},
+    {"UR 64/40/20", 20, 4.0}, {"UR 64/40/20", 20, 8.0}, {"UR 39/35/15", 20, 4.0}, {"UR 35/27.5/13", 20, 4.0}, {"UR 35/27.5/13", 20, 8.0},
+    {"C 8", 20, 4.0},
+    {"E 42/21/15", 20, 4.0}, {"E 42/21/20", 20, 4.0},
+    {"ETD 39/20/13", 20, 4.0}, {"ETD 49/25/16", 20, 4.0},
+    {"PQ 26/25", 20, 4.0}, {"PQ 50/50", 20, 4.0},
+};
+
+OpenMagnetics::Inputs adviserInputs(const AdviserCase& adviserCase) {
+    OpenMagneticsTesting::QuickInputsConfig config;
+    config.frequency = 100000;
+    config.temperature = 25;
+    config.peakToPeak = adviserCase.peakToPeak;
+    return OpenMagneticsTesting::create_quick_test_inputs(config);
+}
+
+void nameCandidate(OpenMagnetics::Magnetic& magnetic, const std::string& reference) {
+    // The candidate's name, as the adviser's dataset gives it: the filters memoise their verdicts under a
+    // key that starts with the magnetic's reference, so unnamed candidates on different cores would read
+    // the first one's temperature.
+    MagneticManufacturerInfo manufacturerInfo;
+    manufacturerInfo.set_reference(reference);
+    magnetic.set_manufacturer_info(manufacturerInfo);
+}
+
+// The core adviser's candidate: the core and a one-winding stand-in coil, as CoreAdviserDataset builds it.
+OpenMagnetics::Magnetic adviserStandIn(const AdviserCase& adviserCase) {
+    OpenMagnetics::Magnetic magnetic;
+    magnetic.set_core(OpenMagneticsTesting::get_quick_core(adviserCase.shape, OpenMagneticsTesting::get_ground_gap(0.001), 1, "3C95"));
+    OpenMagnetics::Coil coil;
+    coil.set_bobbin(DUMMY_SENTINEL_NAME);
+    OpenMagnetics::Winding winding;
+    winding.set_name("Primary");
+    winding.set_number_turns(adviserCase.turns);
+    winding.set_number_parallels(1);
+    winding.set_isolation_side(IsolationSide::PRIMARY);
+    winding.set_wire(OpenMagnetics::Wire::get_wire_for_frequency(100000, 25, true));
+    coil.set_functional_description({winding});
+    magnetic.set_coil(coil);
+    nameCandidate(magnetic, adviserCase.shape);
+    return magnetic;
+}
+
+// The temperature gate of the core adviser, with its stand-in completion opened to the test.
+class CoreStageGate : public MagneticFilterTemperature {
+  public:
+    using MagneticFilterTemperature::MagneticFilterTemperature;
+    using MagneticFilterCoreLossesBased::complete_stand_in;
+};
+
+// The losses MagneticFilterTemperature::evaluate_magnetic solves the stand-in at, computed as it computes
+// them (MagneticFilterAdvanced.cpp): the core's at the ambient, from the flux of the magnetizing model; the
+// copper's on the stand-in completed and sized to its current, fast-wound, at the saturation derating
+// temperature, each winding's scaled by its original over its sized parallels. Neither depends on the
+// thermal network. A UI core is solved core-only, so it has no copper.
+std::pair<double, double> coreStageLosses(CoreStageGate& gate, const OpenMagnetics::Magnetic& magnetic, const OpenMagnetics::Inputs& inputs) {
+    auto& settings = Settings::GetInstance();
+    auto operatingPoint = inputs.get_operating_points().at(0);
+    const double ambient = operatingPoint.get_conditions().get_ambient_temperature();
+    auto excitation = operatingPoint.get_excitations_per_winding()[0];
+    MagnetizingInductance magnetizingInductance;
+    magnetizingInductance.set_topology(magnetizing_model_topology(inputs));
+    magnetizingInductance.set_required_turns_ratios(magnetizing_model_turns_ratios(inputs));
+    auto operatingPointCopy = operatingPoint;
+    auto fluxDensity = magnetizingInductance.calculate_inductance_and_magnetic_flux_density(magnetic.get_core(), magnetic.get_coil(),
+                                                                                             &operatingPointCopy).second;
+    excitation.set_magnetic_flux_density(fluxDensity);
+    const double coreLoss = CoreLosses().calculate_core_losses(magnetic.get_core(), excitation, ambient).get_core_losses();
+    if (magnetic.get_core().get_shape_family() == CoreShapeFamily::UI) {
+        return {coreLoss, 0.0};
+    }
+
+    SettingsGuard<bool> delimitGuard(settings, &Settings::get_coil_delimit_and_compact, &Settings::set_coil_delimit_and_compact, false);
+    OpenMagnetics::Magnetic lossesMagnetic = gate.complete_stand_in(magnetic, inputs);
+    auto sized = MagneticFilter::with_copper_sized_to_current(lossesMagnetic, inputs, Defaults().maximumEffectiveCurrentDensity);
+    const auto originalWindings = lossesMagnetic.get_coil().get_functional_description();
+    auto lossWindings = sized.get_coil().get_functional_description();
+    std::vector<double> parallelsFactor(lossWindings.size(), 1.0);
+    for (size_t w = 0; w < lossWindings.size(); ++w) {
+        parallelsFactor[w] = static_cast<double>(originalWindings[w].get_number_parallels()) / static_cast<double>(lossWindings[w].get_number_parallels());
+        lossWindings[w].set_number_parallels(originalWindings[w].get_number_parallels());
+    }
+    lossesMagnetic = sized;
+    lossesMagnetic.get_mutable_coil().set_functional_description(lossWindings);
+    if (std::holds_alternative<std::string>(lossesMagnetic.get_coil().get_bobbin())) {
+        lossesMagnetic.get_mutable_coil().set_bobbin(OpenMagnetics::Bobbin::create_quick_bobbin(lossesMagnetic.get_core()));
+    }
+    lossesMagnetic.get_mutable_coil().fast_wind();
+    const double windingTemperature = std::max(ambient, settings.get_core_adviser_saturation_derating_temperature());
+    auto windingLosses = WindingOhmicLosses::calculate_ohmic_losses(lossesMagnetic.get_coil(), operatingPoint, windingTemperature);
+    windingLosses = WindingSkinEffectLosses::calculate_skin_effect_losses(lossesMagnetic.get_coil(), windingTemperature, windingLosses,
+                                                                         settings.get_harmonic_amplitude_threshold());
+    const auto turns = lossesMagnetic.get_coil().get_turns_description().value();
+    const auto perTurn = windingLosses.get_winding_losses_per_turn().value();
+    double copperLoss = 0;
+    for (size_t t = 0; t < turns.size(); ++t) {
+        double losses = perTurn[t].get_ohmic_losses() ? perTurn[t].get_ohmic_losses()->get_losses() : 0.0;
+        for (const auto& harmonics : {perTurn[t].get_skin_effect_losses(), perTurn[t].get_proximity_effect_losses()}) {
+            if (harmonics) {
+                for (double harmonicLosses : harmonics->get_losses_per_harmonic()) losses += harmonicLosses;
+            }
+        }
+        copperLoss += losses * parallelsFactor[lossesMagnetic.get_mutable_coil().get_winding_index_by_name(turns[t].get_winding())];
+    }
+    return {coreLoss, copperLoss};
+}
+
+std::string refusalFields(const std::exception& e) {
+    auto* typed = dynamic_cast<const OpenMagneticsException*>(&e);
+    return "\trefusal=" + typeName(e) + "\tcode=" + (typed ? to_string(typed->code()) : std::string("-")) + "\tmessage=" + oneLine(e.what());
+}
+
+std::string number(double value) {
+    std::ostringstream text;
+    text << std::setprecision(17) << value;
+    return text.str();
+}
+
+// The core adviser's verdict (MagneticCoreFilterTemperature): the stand-in, its copper sized to its
+// current, against the adviser's own limit, and the losses the gate solved it at.
+std::string coreStageLine(const AdviserCase& adviserCase) {
+    auto inputs = adviserInputs(adviserCase);
+    auto magnetic = adviserStandIn(adviserCase);
+    const double ambient = inputs.get_operating_points()[0].get_conditions().get_ambient_temperature();
+    const double limit = resolve_maximum_design_temperature(inputs);
+    CoreStageGate gate(inputs, limit);
+    gate.set_application(MAS::MagneticApplication::POWER);
+    gate.set_size_stand_in_copper(true);
+    auto [valid, score] = gate.evaluate_magnetic(&magnetic, &inputs);
+    auto [coreLoss, copperLoss] = coreStageLosses(gate, magnetic, inputs);
+    if (magnetic.get_core().get_shape_family() == CoreShapeFamily::UI) {
+        // Solved core-only: the same network at the same loss gives the gate's score to the bit, which
+        // shows the core loss above is the one the gate used.
+        TemperatureConfig config;
+        config.coreLosses = coreLoss;
+        config.coreOnly = true;
+        config.ambientTemperature = ambient;
+        config.plotSchematic = false;
+        CHECK(Temperature(magnetic, config).calculateTemperatures().maximumTemperature == score);
+    }
+    return "\tfamily=" + std::string(magic_enum::enum_name(magnetic.get_core().get_shape_family())) + "\tturns=" + std::to_string(adviserCase.turns) +
+           "\tpeakToPeak=" + number(adviserCase.peakToPeak) + "\tlimit=" + number(limit) + "\tvalid=" + std::to_string(valid) +
+           "\tscore=" + number(score) + "\trise=" + number(score - ambient) + "\tcoreLoss=" + number(coreLoss) +
+           "\tcopperLoss=" + number(copperLoss);
+}
+
+// The coil adviser's verdict (CoilAdviser::reject_coils_above_temperature_limit): a wound coil's losses
+// solved at the temperature they heat it to (MagneticFilterLosses), then the hottest point against the
+// limit (MagneticFilterTemperature::evaluate_solved_outputs). The wound coil is the quick coil of Round
+// 0.475 wire, wound overlapping on the quick bobbin.
+std::string coilStageLine(const AdviserCase& adviserCase) {
+    auto inputs = adviserInputs(adviserCase);
+    OpenMagnetics::Magnetic magnetic;
+    magnetic.set_core(OpenMagneticsTesting::get_quick_core(adviserCase.shape, OpenMagneticsTesting::get_ground_gap(0.001), 1, "3C95"));
+    magnetic.set_coil(OpenMagneticsTesting::get_quick_coil({adviserCase.turns}, {1}, adviserCase.shape, 1));
+    nameCandidate(magnetic, adviserCase.shape + " wound");
+    const double ambient = inputs.get_operating_points()[0].get_conditions().get_ambient_temperature();
+    const double limit = resolve_maximum_design_temperature(inputs);
+    MagneticFilterLosses lossesFilter;
+    std::vector<OpenMagnetics::Outputs> outputs;
+    auto [lossesValid, losses] = lossesFilter.evaluate_magnetic(&magnetic, &inputs, &outputs);
+    std::string line = "\tlimit=" + number(limit) + "\tlossesValid=" + std::to_string(lossesValid) + "\tlosses=" + number(losses);
+    if (!outputs.empty() && outputs[0].get_core_losses()) {
+        line += "\tcoreLoss=" + number(outputs[0].get_core_losses()->get_core_losses()) +
+                "\tcoreTemperature=" + number(outputs[0].get_core_losses()->get_temperature()) +
+                "\tcopperLoss=" + number(outputs[0].get_winding_losses() ? outputs[0].get_winding_losses()->get_winding_losses() : std::nan(""));
+    }
+    if (!lossesValid) {
+        return line;
+    }
+    MagneticFilterTemperature gate(inputs, limit);
+    auto [valid, hotSpot] = gate.evaluate_solved_outputs(outputs);
+    return line + "\tvalid=" + std::to_string(valid) + "\tscore=" + number(hotSpot) + "\trise=" + number(hotSpot - ambient);
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------
@@ -1223,18 +1433,46 @@ TEST_CASE("Ring fixtures build", "[temperature][ring-network][multi-column]") {
         REQUIRE(loneWindows[0].get_column());
         CHECK(legOfColumn(lone.get_core())[static_cast<size_t>(loneWindows[0].get_column().value())] == 1);
 
-        // The gapped and spaced cores carry their gaps; the hand-added spacer is on the core.
-        settings.reset();
-        for (const auto& [id, type, length] : std::vector<std::tuple<std::string, GapType, double>>{
-                 {"F-UI-GAP", GapType::SUBTRACTIVE, 0.001}, {"F-UI-SPACER", GapType::ADDITIVE, 0.00025}}) {
+        // The gapped and spaced cores carry one gap on each leg. A SUBTRACTIVE or RESIDUAL gap sits at its
+        // leg's end against the plate (|y_gap - y_leg| > h / 4), where D5.1 puts it in that leg's link to
+        // the plate: one in the middle half of a leg is left out of the network. F-UI-GAP's 1 mm gap is on
+        // the first leg. An ADDITIVE gap is placed by its type, not its y: MKF states the spacer's at y = 0
+        // (mid-leg), and on a PIECE_AND_PLATE core D5.1 puts it between each leg's tip and the plate.
+        for (const auto& [id, types, lengths] : std::vector<std::tuple<std::string, std::array<GapType, 2>, std::array<double, 2>>>{
+                 {"F-UI-GAP", {GapType::SUBTRACTIVE, GapType::RESIDUAL}, {0.001, Constants().residualGap}},
+                 {"F-UI-SPACER", {GapType::ADDITIVE, GapType::ADDITIVE}, {0.00025, 0.00025}},
+                 {"F-UI-SPACER-ELEMENT", {GapType::ADDITIVE, GapType::ADDITIVE}, {0.00025, 0.00025}}}) {
             CAPTURE(id);
+            settings.reset();
             auto gapped = ringFixture(id);
-            bool found = false;
-            for (const auto& gap : gapped.get_core().get_functional_description().get_gapping()) {
-                found |= gap.get_type() == type && std::abs(gap.get_length() - length) < 1e-12;
+            auto core = gapped.get_core();
+            auto columns = core.get_processed_description()->get_columns();
+            auto legs = legOfColumn(core);
+            auto gaps = core.get_functional_description().get_gapping();
+            REQUIRE(gaps.size() == 2);
+            CHECK(core.get_functional_description().get_type() == CoreType::PIECE_AND_PLATE);
+            std::set<size_t> gappedLegs;
+            for (const auto& gap : gaps) {
+                CAPTURE(magic_enum::enum_name(gap.get_type()), gap.get_length());
+                REQUIRE(gap.get_coordinates());
+                const auto coordinates = gap.get_coordinates().value();
+                size_t nearest = 0;
+                for (size_t c = 1; c < columns.size(); ++c) {
+                    if (std::abs(coordinates[0] - columns[c].get_coordinates()[0]) < std::abs(coordinates[0] - columns[nearest].get_coordinates()[0])) {
+                        nearest = c;
+                    }
+                }
+                const size_t leg = legs[nearest];
+                gappedLegs.insert(leg);
+                CHECK(gap.get_type() == types[leg]);
+                CHECK_THAT(gap.get_length(), Catch::Matchers::WithinRel(lengths[leg], 1e-12));
+                if (gap.get_type() != GapType::ADDITIVE) {
+                    CHECK(std::abs(coordinates[1] - columns[nearest].get_coordinates()[1]) > columns[nearest].get_height() / 4);
+                }
             }
-            CHECK(found);
+            CHECK(gappedLegs == std::set<size_t>{0, 1});
         }
+        settings.reset();
         auto spaced = ringFixture("F-UI-SPACER-ELEMENT");
         size_t spacers = 0;
         for (const auto& element : spaced.get_core().get_geometrical_description().value()) {
@@ -1261,65 +1499,30 @@ TEST_CASE("Ring: network dumps of the three-leg and EP cores", "[.ring-network-d
 }
 
 TEST_CASE("Ring: adviser temperature scores", "[.ring-adviser-dump]") {
-    // T19. The core adviser's temperature score of a fixed list of catalogue cores, one line each, to
-    // <MKF_THERMAL_DUMP_DIR>/adviser.txt: the gate runs as the adviser runs it, on a stand-in coil laid out
-    // with copper sized to its current. UI cores are solved core-only (the gate's own rule).
+    // T19. Two lines per case of a fixed list, to <MKF_THERMAL_DUMP_DIR>/adviser.txt: the core adviser's
+    // temperature gate on its stand-in, and the coil adviser's loss-temperature solve on a wound coil, each
+    // against the adviser's own limit, with the rise and the losses it solved at. U 79/129/31 and UR
+    // 35/27.5/13 are the cores of two coil-adviser cases a ring change moves (Random_9 and Random_14).
     auto& settings = Settings::GetInstance();
     auto dir = dumpDir();
     if (!dir) {
         SUCCEED("MKF_THERMAL_DUMP_DIR is unset: nothing to write");
         return;
     }
-    const std::vector<std::string> shapes = {
-        "U 93/76/30", "U 81/39/20", "U 15/11/6",
-        "UI 93/76/16", "UI 93/76/30",
-        "UR 64/40/20", "UR 39/35/15",
-        "C 8",
-        "E 42/21/15", "E 42/21/20",
-        "ETD 39/20/13", "ETD 49/25/16",
-        "PQ 26/25", "PQ 50/50",
-    };
     std::ofstream out(dir.value() / "adviser.txt");
-    out << std::setprecision(17);
     out << "# adviser\n";
-    for (const auto& shape : shapes) {
-        settings.reset();
-        out << "core\t" << shape;
-        try {
-            OpenMagneticsTesting::QuickInputsConfig inputsConfig;
-            inputsConfig.frequency = 100000;
-            inputsConfig.temperature = 25;
-            inputsConfig.peakToPeak = 1.0;
-            auto inputs = OpenMagneticsTesting::create_quick_test_inputs(inputsConfig);
-            OpenMagnetics::Magnetic magnetic;
-            magnetic.set_core(OpenMagneticsTesting::get_quick_core(shape, OpenMagneticsTesting::get_ground_gap(0.001), 1, "3C95"));
-            OpenMagnetics::Coil coil;
-            coil.set_bobbin(DUMMY_SENTINEL_NAME);
-            OpenMagnetics::Winding winding;
-            winding.set_name("Primary");
-            winding.set_number_turns(20);
-            winding.set_number_parallels(1);
-            winding.set_isolation_side(IsolationSide::PRIMARY);
-            winding.set_wire(OpenMagnetics::Wire::get_wire_for_frequency(inputsConfig.frequency, 25, true));
-            coil.set_functional_description({winding});
-            magnetic.set_coil(coil);
-            // The candidate's name, as the adviser's dataset gives it: the filter memoises its verdict
-            // under a key that starts with the magnetic's reference, so unnamed stand-ins on different
-            // cores read the first one's temperature.
-            MagneticManufacturerInfo manufacturerInfo;
-            manufacturerInfo.set_reference(shape);
-            magnetic.set_manufacturer_info(manufacturerInfo);
-            MagneticFilterTemperature filter(inputs, 1000.0);
-            filter.set_size_stand_in_copper(true);
-            auto [valid, score] = filter.evaluate_magnetic(&magnetic, &inputs);
-            out << "\tfamily=" << magic_enum::enum_name(magnetic.get_core().get_shape_family()) << "\tvalid=" << valid << "\tscore=" << score;
+    for (const auto& adviserCase : kAdviserCases) {
+        for (const std::string stage : {"core-stage", "coil-stage"}) {
+            settings.reset();
+            out << "core\t" << adviserCase.shape << "\t" << stage << "\t" << number(adviserCase.peakToPeak) << " A";
+            try {
+                out << (stage == "core-stage" ? coreStageLine(adviserCase) : coilStageLine(adviserCase));
+            }
+            catch (const std::exception& e) {
+                out << refusalFields(e);
+            }
+            out << "\n";
         }
-        catch (const std::exception& e) {
-            auto* typed = dynamic_cast<const OpenMagneticsException*>(&e);
-            out << "\trefusal=" << typeName(e) << "\tcode=" << (typed ? to_string(typed->code()) : std::string("-"))
-                << "\tmessage=" << oneLine(e.what());
-        }
-        out << "\n";
     }
     settings.reset();
 }
