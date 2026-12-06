@@ -138,9 +138,10 @@ RingCoilReading readRingCoil(const Magnetic& magnetic, const RingTopology& ring,
             throw refuse("section " + name + " is named on both legs");   // R8
         }
         reading.columnOfSection[name] = column;
-        // R6: a bobbin with a window for each of the core's windows puts window k on column k. (A one-window
-        // bobbin names its column on the window itself.)
-        if (coreWindows > 1 && windows.size() == coreWindows && windowIndex != column) {
+        // R6: with a window per leg on the core, a bobbin that also lists one window per core window must put each
+        // section on its core window's column. A one-window record names its leg on its own window (`column`), and
+        // its window 0 need not be the core's window 0: a lone record on leg 1 is still window 0.
+        if (coreWindows > 1 && windows.size() == coreWindows && core.get_winding_window_column_index(windowIndex) != column) {
             throw refuse("section " + name + " sits in core window " + std::to_string(windowIndex) + " but is wound on column " +
                          std::to_string(column));
         }
@@ -373,10 +374,6 @@ void Temperature::resolveRing() {
     // The coil: which leg each section is wound on, and the former of each wound leg.
     const std::string who = "Temperature (magnetic '" + _magnetic.get_reference() + "'): ";
     const auto reading = readRingCoil(_magnetic, ring, who);
-    if (reading.windowOfLeg.size() == 2) {
-        // A coil on each leg is the next step of the ring work; until then it is refused as it always was.
-        resolveLateralPlacement();
-    }
     const auto& coil = _magnetic.get_coil();
     std::set<std::string> formerMaterials;
     for (auto& leg : ring.legs) {
@@ -393,6 +390,11 @@ void Temperature::resolveRing() {
     }
     if (formerMaterials.size() > 1) {
         throw NotImplementedException(who + "two formers of different plastics on one two-leg core");   // R10
+    }
+    if (reading.windowOfLeg.size() == 2) {
+        // A coil on each leg is the next step of the ring work; until then it is refused as it always was, after
+        // the guards, so a two-coil input that breaks one of them hears which.
+        resolveLateralPlacement();
     }
     ring.plasticConductivity = getBobbinThermalConductivity();
     ring.sectionlessColumn = reading.sectionlessColumn;
