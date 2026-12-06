@@ -4551,7 +4551,7 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
     };
     std::map<std::pair<size_t, ThermalNodeFace>, double> conductingArea;
     auto push = [&](size_t from, ThermalNodeFace fromFace, size_t to, HeatTransferType type, double area, double gap,
-                    double resistance, double emissivity) {
+                    double resistance, double emissivity, ThermalNodeFace toFace = ThermalNodeFace::NONE) {
         if (!(resistance > 0) || !std::isfinite(resistance)) {
             throw std::runtime_error("Temperature::createRingWindowConnections: non-positive or non-finite resistance from " +
                                      _nodes[from].name + " to " + _nodes[to].name + ".");
@@ -4560,7 +4560,7 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
         r.nodeFromId = from;
         r.quadrantFrom = fromFace;
         r.nodeToId = to;
-        r.quadrantTo = ThermalNodeFace::NONE;
+        r.quadrantTo = toFace;
         r.type = type;
         r.area = area;
         r.length = gap;
@@ -4568,10 +4568,11 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
         r.emissivity = emissivity;
         _resistances.push_back(r);
     };
-    auto pushRadiation = [&](size_t from, ThermalNodeFace fromFace, size_t to, double area, double emissivity) {
+    auto pushRadiation = [&](size_t from, ThermalNodeFace fromFace, size_t to, double area, double emissivity,
+                             ThermalNodeFace toFace = ThermalNodeFace::NONE) {
         if (!_config.includeRadiation || !(area > 0)) return;
         const double h = ThermalResistance::calculateRadiationCoefficient(t0, _config.ambientTemperature, emissivity);
-        push(from, fromFace, to, HeatTransferType::RADIATION, area, 0.0, 1.0 / (h * area), emissivity);
+        push(from, fromFace, to, HeatTransferType::RADIATION, area, 0.0, 1.0 / (h * area), emissivity, toFace);
     };
     // Two grey surfaces with view factor F between them.
     auto exchangeEmissivity = [](double e1, double f, double e2) { return 1.0 / ((1.0 - e1) / e1 + 1.0 / f + (1.0 - e2) / e2); };
@@ -4599,9 +4600,10 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
         return rank == 0 ? ring.farFaceX : ring.nearFaceX;
     };
     struct Run {
-        const WindingItem* front;   // the exposed front; the other front is absent or covered
-        size_t rank;                // 0: the near (lower-x) coil's front, facing leg 1; 1: the far coil's, facing leg 0
-        double surface;
+        const WindingItem* front;      // a lone exposed front, or the near front of a pair
+        const WindingItem* farFront;   // the far front of a pair (both exposed); nullptr for a lone front
+        size_t rank;                   // 0: the near (lower-x) coil's front, facing leg 1; 1: the far coil's, facing leg 0
+        double surface;                // a lone front's: what it faces across the window
         bool throughWall;
         double height;
     };
@@ -4622,9 +4624,20 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
             if (it.y0 < ym && ym < it.y1 && (!farFront || it.x0 < farFront->x0)) farFront = &it;
         }
         if (nearFront && farFront) {
-            // Both coils face each other here: a coil on each leg, which resolveRing refuses until the coil-to-coil
-            // link is written.
-            throw std::logic_error("Temperature::createRingWindowConnections: two coils face each other across the window.");
+            // Decision 2: the two coils face each other here and share one link between their fronts. A covered face
+            // already has its path, so a pair with either front covered gets none (Alf's rule, ABT #1735).
+            if (!(exposedShare(nearFront->nodeIdx, ThermalNodeFace::RADIAL_OUTER) > 0) ||
+                !(exposedShare(farFront->nodeIdx, ThermalNodeFace::RADIAL_INNER) > 0)) {
+                continue;
+            }
+            isRunOpen = true;
+            if (continues && runs.back().front == nearFront && runs.back().farFront == farFront) {
+                runs.back().height += yb - ya;
+            }
+            else {
+                runs.push_back({nearFront, farFront, 0, 0.0, false, yb - ya});
+            }
+            continue;
         }
         const WindingItem* front = nearFront ? nearFront : farFront;
         if (!front) continue;
@@ -4634,11 +4647,12 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
         bool throughWall = false;
         const double surface = surfaceAcross(rank, ym, throughWall);
         isRunOpen = true;
-        if (continues && runs.back().front == front && runs.back().surface == surface && runs.back().throughWall == throughWall) {
+        if (continues && runs.back().front == front && !runs.back().farFront && runs.back().surface == surface &&
+            runs.back().throughWall == throughWall) {
             runs.back().height += yb - ya;
         }
         else {
-            runs.push_back({front, rank, surface, throughWall, yb - ya});
+            runs.push_back({front, nullptr, rank, surface, throughWall, yb - ya});
         }
     }
     // How much of each front's face the runs cover, so a face never conducts more than it exposes.
@@ -4646,8 +4660,54 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
     auto faceOf = [](const Run& run) { return run.rank == 0 ? ThermalNodeFace::RADIAL_OUTER : ThermalNodeFace::RADIAL_INNER; };
     for (const auto& run : runs) {
         covered[{run.front->nodeIdx, faceOf(run)}] += run.height / _nodes[run.front->nodeIdx].dimensions.height;
+        if (run.farFront) {
+            covered[{run.farFront->nodeIdx, ThermalNodeFace::RADIAL_INNER}] += run.height / _nodes[run.farFront->nodeIdx].dimensions.height;
+        }
     }
+    // D5.4 x D5.5: the share of a front's window face over a run, clipped so a face never conducts more than it exposes.
+    auto shareOver = [&](size_t nodeIdx, ThermalNodeFace face, double height) {
+        const auto& node = _nodes[nodeIdx];
+        return ringWindowShare(node, face) * (height / node.dimensions.height) *
+               std::min(1.0, exposedShare(nodeIdx, face) / covered.at({nodeIdx, face}));
+    };
+    // The depth of a face's window run: the share of its wrap that faces the window.
+    auto windowDepth = [&](size_t nodeIdx, ThermalNodeFace face) {
+        const auto& node = _nodes[nodeIdx];
+        return ringWindowShare(node, face) * node.getQuadrant(face)->surfaceArea / node.dimensions.height;
+    };
     for (const auto& run : runs) {
+        if (run.farFront) {
+            // D5.5, decision 2, L7: the coil-to-coil link. Each front's own film and air wedge up to the gap's
+            // mid-plane, in series (for equal fronts the mid-plane is an isotherm, so the split is exact there), over the
+            // smaller of the two fronts' areas: Alf's pair form. Under includeRadiation the same two nodes also exchange
+            // radiation with the aligned-rectangle F, and each front sees the room through the window's open ends with
+            // the rest, (1 - F), of its own area. Turn-to-turn and layer links stay inside each coil (D5.2), so this is
+            // the only path from one coil to the other.
+            const size_t nearIdx = run.front->nodeIdx, farIdx = run.farFront->nodeIdx;
+            const ThermalNodeFace nearFace = ThermalNodeFace::RADIAL_OUTER, farFace = ThermalNodeFace::RADIAL_INNER;
+            const double nearShare = shareOver(nearIdx, nearFace, run.height);
+            const double farShare = shareOver(farIdx, farFace, run.height);
+            if (!(nearShare > 0) || !(farShare > 0)) continue;
+            const double gap = checkGap(run.farFront->x0 - run.front->x1, nearIdx,
+                                        "the coil on leg " + std::to_string(ring.legs[1].columnIndex) + " across the window");
+            const double nearArea = nearShare * _nodes[nearIdx].getQuadrant(nearFace)->surfaceArea;
+            const double farArea = farShare * _nodes[farIdx].getQuadrant(farFace)->surfaceArea;
+            const double resistance = faceToSurfaceResistance(nearIdx, nearFace, gap / 2.0, nearShare) +
+                                      faceToSurfaceResistance(farIdx, farFace, gap / 2.0, farShare);
+            push(nearIdx, nearFace, farIdx, HeatTransferType::CONDUCTION, std::min(nearArea, farArea), gap, resistance, 0.0, farFace);
+            conductingArea[{nearIdx, nearFace}] += nearArea;
+            conductingArea[{farIdx, farFace}] += farArea;
+            if (_config.includeRadiation && gap > 0) {
+                const double f = alignedRectanglesViewFactor(std::min(windowDepth(nearIdx, nearFace), windowDepth(farIdx, farFace)),
+                                                             run.height, gap);
+                const double nearEmissivity = emissivityOf(nearIdx, nearFace), farEmissivity = emissivityOf(farIdx, farFace);
+                pushRadiation(nearIdx, nearFace, farIdx, std::min(nearArea, farArea),
+                              exchangeEmissivity(nearEmissivity, f, farEmissivity), farFace);
+                pushRadiation(nearIdx, nearFace, ambientIdx, (1.0 - f) * nearArea, nearEmissivity);
+                pushRadiation(farIdx, farFace, ambientIdx, (1.0 - f) * farArea, farEmissivity);
+            }
+            continue;
+        }
         const size_t nodeIdx = run.front->nodeIdx;
         const ThermalNodeFace face = faceOf(run);
         const auto& node = _nodes[nodeIdx];

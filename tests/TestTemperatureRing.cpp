@@ -20,6 +20,8 @@
 #include "physical_models/MagnetizingInductance.h"
 #include "physical_models/WindingOhmicLosses.h"
 #include "physical_models/WindingSkinEffectLosses.h"
+#include "processors/Inputs.h"
+#include "processors/MagneticSimulator.h"
 #include "support/Settings.h"
 #include "support/Utils.h"
 #include "support/Exceptions.h"
@@ -33,14 +35,18 @@
 #include <magic_enum.hpp>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iomanip>
+#include <iostream>
 #include <limits>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <source_location>
@@ -521,11 +527,14 @@ OpenMagnetics::Magnetic ringFixture(const std::string& id) {
     }
     if (id == "F-UI-CONTIG") {
         // Both legs wound with their sections stacked along the leg: two sections and a tape on the
-        // first, three sections and two tapes, at other heights, on the second.
-        json first = toJson(windOnWindowZero(core, quick, {windingJson("Primary", 30, "Round 0.475 - Grade 1", "primary"),
-                                                           windingJson("Secondary", 30, "Round 0.475 - Grade 1", "secondary")},
+        // first, three sections and two tapes, at other heights, on the second. Each is wound in the
+        // cut record's half of the window: in the quick bobbin's window, which spans the whole core
+        // window, the two coils overlapped by 1.5 mm across it.
+        json cutBobbin = uiCutBobbin(core);
+        json first = toJson(windOnWindowZero(core, cutBobbin, {windingJson("Primary", 30, "Round 0.475 - Grade 1", "primary"),
+                                                               windingJson("Secondary", 30, "Round 0.475 - Grade 1", "secondary")},
                                              WindingOrientation::CONTIGUOUS));
-        json second = toJson(windOnWindowZero(core, quick, {windingJson("Tertiary", 20, "Round 0.475 - Grade 1", "primary"),
+        json second = toJson(windOnWindowZero(core, cutBobbin, {windingJson("Tertiary", 20, "Round 0.475 - Grade 1", "primary"),
                                                             windingJson("Quaternary", 20, "Round 0.475 - Grade 1", "secondary"),
                                                             windingJson("Quinary", 20, "Round 0.475 - Grade 1", "tertiary")},
                                               WindingOrientation::CONTIGUOUS));
@@ -549,10 +558,12 @@ OpenMagnetics::Magnetic ringFixture(const std::string& id) {
         return assemble(core, both);
     }
     if (id == "F-UI-UNEQUAL") {
-        // The second record's window half as tall, about the same centre; its coil the mirror of the
-        // first coil's innermost layer, cut to that window: shorter and thinner.
+        // The second record's window a third as tall, about the same centre; its coil the mirror of the
+        // first coil's innermost layer, cut to that window: shorter and thinner. (Half as tall, as D8.1
+        // states, leaves the first coil 0.2 mm past the second former's span with its flanges, less than
+        // one turn: no strip of it would face the bare window face, the case T23 checks.)
         auto& window = secondRecord["processedDescription"]["windingWindows"][0];
-        const double height = window.at("height").get<double>() / 2;
+        const double height = window.at("height").get<double>() / 3;
         const double centreY = window.at("coordinates")[1].get<double>();
         window["height"] = height;
         window["area"] = window.at("width").get<double>() * height;
@@ -1272,8 +1283,9 @@ std::string coilStageLine(const AdviserCase& adviserCase) {
 
 TEST_CASE("Ring fixtures build", "[temperature][ring-network][multi-column]") {
     // Every two-leg fixture builds, with the geometry D8.1 states for it: two columns, its number of
-    // bobbin records, and each winding on the leg its sections name. Solving a wound ring is not
-    // implemented yet; this case only proves the fixtures are what later cases take them to be.
+    // bobbin records, and each winding on the leg its sections name; a mirrored fixture also holds its
+    // own symmetry, second crossings and bobbin windows included. This case only proves the fixtures
+    // are what later cases take them to be.
     auto& settings = Settings::GetInstance();
     constexpr size_t kMain = std::numeric_limits<size_t>::max();   // the core's main column
     struct Expected {
@@ -1307,6 +1319,7 @@ TEST_CASE("Ring fixtures build", "[temperature][ring-network][multi-column]") {
         {"F-UI-SENTINEL", 0, {}},
         {"F-BIG", 1, {{"Primary", 0}, {"Primary B", 1}}, false, true},
     };
+    std::map<std::string, size_t> secondCrossings;   // mirrored second crossings checked, per fixture
     for (const auto& expected : fixtures) {
         CAPTURE(expected.id);
         settings.reset();
@@ -1374,8 +1387,59 @@ TEST_CASE("Ring fixtures build", "[temperature][ring-network][multi-column]") {
                 CHECK(far.get_length() == near.get_length());
                 CHECK(far.get_dimensions() == near.get_dimensions());
                 CHECK(legs[sectionColumns.at(far.get_section().value())] != legs[sectionColumns.at(near.get_section().value())]);
+                // A turn's second crossing, its image on the far side of its own leg, mirrors with it.
+                REQUIRE(far.get_additional_coordinates().has_value() == near.get_additional_coordinates().has_value());
+                if (near.get_additional_coordinates()) {
+                    const auto nearCrossings = near.get_additional_coordinates().value();
+                    const auto farCrossings = far.get_additional_coordinates().value();
+                    REQUIRE(farCrossings.size() == nearCrossings.size());
+                    for (size_t c = 0; c < nearCrossings.size(); ++c) {
+                        CHECK_THAT(farCrossings[c][0], Catch::Matchers::WithinAbs(axisSum - nearCrossings[c][0], 1e-12));
+                        CHECK(farCrossings[c][1] == nearCrossings[c][1]);
+                        ++secondCrossings[expected.id];
+                    }
+                }
+            }
+            // The bobbin window each coil sits in mirrors too, where the test builds the record: the window on the second
+            // leg is the first's reflected about the midline, as tall and as wide (a list's element 1, or the cut
+            // record's window 1). The engine's quick bobbin (F-UI-AB, F-UI-TAPE, F-BIG) states its window 1 at window
+            // 0's x, so it is not checked here; the ring takes that leg's former as the leg plus the wall, which gives
+            // the record's own numbers on these fixtures.
+            const bool isBuiltRecord = expected.bobbinRecords == 2 || expected.id.rfind("F-UI-CUT", 0) == 0;
+            if (!isBuiltRecord) continue;
+            auto windowOfLeg = [&](size_t leg) {
+                auto windows = OpenMagnetics::Coil(coil).resolve_bobbin().get_processed_description()->get_winding_windows();
+                for (const auto& section : coil.get_sections_description().value()) {
+                    if (section.get_type() != ElectricalType::CONDUCTION || legs[sectionColumns.at(section.get_name())] != leg) continue;
+                    return windows.at(coil.resolve_section_winding_window_index(section));
+                }
+                FAIL("no conduction section on leg " << leg);
+                return windows.at(0);
+            };
+            const auto nearWindow = windowOfLeg(0), farWindow = windowOfLeg(1);
+            CAPTURE(nearWindow.get_coordinates().value()[0], farWindow.get_coordinates().value()[0]);
+            CHECK_THAT(farWindow.get_coordinates().value()[0], Catch::Matchers::WithinAbs(axisSum - nearWindow.get_coordinates().value()[0], 1e-12));
+            CHECK_THAT(farWindow.get_coordinates().value()[1], Catch::Matchers::WithinAbs(nearWindow.get_coordinates().value()[1], 1e-12));
+            CHECK_THAT(farWindow.get_width().value(), Catch::Matchers::WithinAbs(nearWindow.get_width().value(), 1e-12));
+            CHECK_THAT(farWindow.get_height().value(), Catch::Matchers::WithinAbs(nearWindow.get_height().value(), 1e-12));
+            if (coil.get_per_column_bobbins()) {
+                // each element of a list is a record of its own: element 1 is element 0 reflected
+                const auto& records = coil.get_per_column_bobbins().value();
+                REQUIRE(records.size() == 2);
+                auto recordWindow = [](const OpenMagnetics::BobbinDataOrNameUnion& record) {
+                    return std::get<OpenMagnetics::Bobbin>(record).get_processed_description()->get_winding_windows().at(0);
+                };
+                CHECK_THAT(recordWindow(records[1]).get_coordinates().value()[0],
+                           Catch::Matchers::WithinAbs(axisSum - recordWindow(records[0]).get_coordinates().value()[0], 1e-12));
+                CHECK_THAT(recordWindow(records[1]).get_width().value(), Catch::Matchers::WithinAbs(recordWindow(records[0]).get_width().value(), 1e-12));
+                CHECK_THAT(recordWindow(records[1]).get_height().value(), Catch::Matchers::WithinAbs(recordWindow(records[0]).get_height().value(), 1e-12));
             }
         }
+    }
+    // The engine gives the fixtures' round turns a second crossing: the check above is not empty.
+    for (const std::string id : {"F-UI-AB", "F-UI-LIST", "F-UI-CUT", "F-UI-CUT-LIST"}) {
+        CAPTURE(id);
+        CHECK(secondCrossings[id] > 0);
     }
 
     // The facts each special fixture is there for.
@@ -1407,14 +1471,14 @@ TEST_CASE("Ring fixtures build", "[temperature][ring-network][multi-column]") {
         CHECK(outermost[0]->get_partial_windings()[0].get_winding() == "Secondary");
         CHECK(outermost[1]->get_type() == ElectricalType::INSULATION);
 
-        // The second record's window is half as tall, and its coil shorter and thinner.
+        // The second record's window is a third as tall, and its coil shorter and thinner.
         settings.reset();
         auto unequal = ringFixture("F-UI-UNEQUAL");
         auto records = unequal.get_coil().get_per_column_bobbins().value();
         auto recordWindow = [](const OpenMagnetics::BobbinDataOrNameUnion& record) {
             return std::get<OpenMagnetics::Bobbin>(record).get_processed_description()->get_winding_windows()[0];
         };
-        CHECK_THAT(recordWindow(records[1]).get_height().value(), Catch::Matchers::WithinRel(recordWindow(records[0]).get_height().value() / 2, 1e-12));
+        CHECK_THAT(recordWindow(records[1]).get_height().value(), Catch::Matchers::WithinRel(recordWindow(records[0]).get_height().value() / 3, 1e-12));
         size_t firstTurns = 0, secondTurns = 0;
         for (const auto& turn : unequal.get_coil().get_turns_description().value()) {
             (turn.get_winding() == "Primary" ? firstTurns : secondTurns)++;
@@ -2181,16 +2245,11 @@ TEST_CASE("Ring: formers and coil ends", "[temperature][ring-network]") {
 }
 
 TEST_CASE("Ring: refusals", "[temperature][ring-network]") {
-    // T7 and C52: a coil on each leg keeps today's refusal; a coil with no sections description is refused (R1).
+    // T7: a coil with no sections description is refused (R1). A coil on each leg kept today's refusal only between
+    // S3 and S4 (C52); since S4 it solves.
     auto& settings = Settings::GetInstance();
     settings.reset();
-    try {
-        ringSolve(ringFixture("F-UI-AB"), 2.0, 0.01);
-        FAIL("a coil on each leg was solved");
-    }
-    catch (const NotImplementedException& e) {
-        CHECK(std::string(e.what()).find("only three-column shells are modelled") != std::string::npos);
-    }
+    REQUIRE_NOTHROW(ringSolve(ringFixture("F-UI-AB"), 2.0, 0.01));
     settings.reset();
     auto magnetic = ringFixture("F-UI-A");
     json coil = toJson(magnetic.get_coil());
@@ -2686,9 +2745,10 @@ TEST_CASE("Ring: guards", "[temperature][ring-network]") {
         auto [core, coil] = coilOf("F-UI-LIST");
         coil["bobbin"][1]["functionalDescription"] = {{"dimensions", json::object()}, {"family", "u"}, {"shape", "custom"},
                                                       {"type", "custom"}, {"material", OpenMagnetics::Defaults().defaultBobbinMaterial}};
-        // past R10 the coil on each leg meets today's refusal (C52)
-        CHECK_THAT(refusal<NotImplementedException>(assemble(core, coil), ErrorCode::NOT_IMPLEMENTED),
-                   Catch::Matchers::ContainsSubstring("only three-column shells are modelled"));
+        // past R10 the coil on each leg solves (S4; until then it met today's refusal, C52)
+        RingSolved solved;
+        REQUIRE_NOTHROW(solved = ringSolve(assemble(core, coil), 2.0, 0.01));
+        CHECK_THAT(solved.heatToAmbient, WithinRel(solved.injected, 0.02));
     }
     SECTION("R11: an oblong former") {
         settings.reset();
@@ -2727,6 +2787,39 @@ TEST_CASE("Ring: guards", "[temperature][ring-network]") {
         }
         CHECK_THAT(refusal<OpenMagnetics::CoilException>(assemble(core, coil), ErrorCode::COIL_WINDING_ERROR),
                    Catch::Matchers::ContainsSubstring("mm into the yoke"));
+    }
+    SECTION("C37: two coils that overlap across the window") {
+        settings.reset();
+        auto [core, coil] = coilOf("F-UI-AB");
+        // The second leg's coil moved toward the first until its front runs 1 mm past the first coil's front. Its bobbin
+        // window widens by the move on each side, so its sections still lie inside it (past R3).
+        std::set<std::string> farSections;
+        for (const auto& section : coil["sectionsDescription"]) {
+            if (section.at("windingWindow") == 1) farSections.insert(section.at("name").get<std::string>());
+        }
+        REQUIRE(!farSections.empty());
+        auto isFar = [&](const json& item) { return farSections.count(item.value("section", std::string())) > 0; };
+        double nearFront = -1.0, farFront = 1.0;
+        for (const auto& turn : coil["turnsDescription"]) {
+            const double x = turn.at("coordinates")[0].get<double>(), halfWidth = turn.at("dimensions")[0].get<double>() / 2.0;
+            if (isFar(turn)) farFront = std::min(farFront, x - halfWidth);
+            else nearFront = std::max(nearFront, x + halfWidth);
+        }
+        REQUIRE(farFront > nearFront);
+        const double shift = farFront - nearFront + 0.001;
+        auto move = [&](json& item) {
+            item["coordinates"][0] = item["coordinates"][0].get<double>() - shift;
+            if (item.contains("additionalCoordinates") && item.at("additionalCoordinates").is_array()) {
+                for (auto& point : item["additionalCoordinates"]) point[0] = point[0].get<double>() - shift;
+            }
+        };
+        for (auto& section : coil["sectionsDescription"]) if (farSections.count(section.at("name").get<std::string>())) move(section);
+        for (auto& layer : coil["layersDescription"]) if (isFar(layer)) move(layer);
+        for (auto& turn : coil["turnsDescription"]) if (isFar(turn)) move(turn);
+        auto& window = coil["bobbin"]["processedDescription"]["windingWindows"][1];
+        window["width"] = window.at("width").get<double>() + 2.0 * shift;
+        CHECK_THAT(refusal<OpenMagnetics::CoilException>(assemble(core, coil), ErrorCode::COIL_WINDING_ERROR),
+                   Catch::Matchers::ContainsSubstring("mm into the coil on leg"));
     }
     settings.reset();
 }
@@ -2892,5 +2985,897 @@ TEST_CASE("Ring: window radiation in closed form", "[temperature][ring-network]"
     }
     CHECK(checkedAcross > 0);
     CHECK(checkedOpen == checkedAcross);
+    settings.reset();
+}
+
+// ---------------------------------------------------------------------------------------------
+// A coil on each leg (spec D5.5's coil-to-coil row; D8.2 T3a-T3e, T5, T6, T12, T13, T15, T22, T23)
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr size_t kNoItem = std::numeric_limits<size_t>::max();
+
+size_t legRankOf(const ThermalNetworkNode& node, const RingCoreExpected& e) {
+    REQUIRE(node.woundColumnIndex);
+    return node.woundColumnIndex.value() == e.column[0] ? 0 : 1;
+}
+
+// The radial face of a coil item that looks across the window, and the one that looks at its own leg: the node
+// builders swap the two on the higher-x leg.
+ThermalNodeFace windowFaceOf(size_t leg) {
+    return leg == 0 ? ThermalNodeFace::RADIAL_OUTER : ThermalNodeFace::RADIAL_INNER;
+}
+ThermalNodeFace ownLegFaceOf(size_t leg) {
+    return leg == 0 ? ThermalNodeFace::RADIAL_INNER : ThermalNodeFace::RADIAL_OUTER;
+}
+
+double nodeTemperature(const RingSolved& s, const std::string& name) {
+    return s.nodes[nodeNamed(s.nodes, name)].temperature;
+}
+
+std::string legName(const RingCoreExpected& e, size_t leg) {
+    return "Core_Column_" + std::to_string(e.column[leg]);
+}
+
+struct LegTurns {
+    double hottest = -std::numeric_limits<double>::max();
+    double mean = 0;
+    size_t count = 0;
+};
+
+std::array<LegTurns, 2> turnsPerLeg(const RingSolved& s, const RingCoreExpected& e) {
+    std::array<LegTurns, 2> legs;
+    for (const auto& node : s.nodes) {
+        if (node.part != ThermalNodePartType::TURN) continue;
+        auto& leg = legs[legRankOf(node, e)];
+        leg.hottest = std::max(leg.hottest, node.temperature);
+        leg.mean += node.temperature;
+        ++leg.count;
+    }
+    for (auto& leg : legs) {
+        if (leg.count) leg.mean /= static_cast<double>(leg.count);
+    }
+    return legs;
+}
+
+bool isCrossCoil(const RingSolved& s, const ThermalResistanceElement& r) {
+    const auto& a = s.nodes[r.nodeFromId];
+    const auto& b = s.nodes[r.nodeToId];
+    return isCoilNode(a) && isCoilNode(b) && a.woundColumnIndex.value() != b.woundColumnIndex.value();
+}
+
+// The heat the coil-to-coil resistors carry from leg 0's coil to leg 1's, at the solved temperatures.
+double heatAcrossTheWindow(const RingSolved& s, const RingCoreExpected& e) {
+    double heat = 0;
+    for (const auto& r : s.resistances) {
+        if (!isCrossCoil(s, r)) continue;
+        const double flow = (s.nodes[r.nodeFromId].temperature - s.nodes[r.nodeToId].temperature) / r.resistance;
+        heat += legRankOf(s.nodes[r.nodeFromId], e) == 0 ? flow : -flow;
+    }
+    return heat;
+}
+
+// The share of a coil face exposed before the window links took their part: what still convects, plus what it conducts
+// to a core node or across the window to the other coil. A coil-to-coil link holds the smaller of its two fronts' areas,
+// so counting it for both ends is exact for fronts of equal area, as every mirrored fixture has.
+double exposureAcross(const RingSolved& s, size_t nodeIdx, ThermalNodeFace face, double faceArea) {
+    const size_t ambientIdx = s.nodes.size() - 1;
+    double area = 0;
+    for (const auto& r : s.resistances) {
+        const bool isFrom = r.nodeFromId == nodeIdx && r.quadrantFrom == face;
+        const bool isTo = r.nodeToId == nodeIdx && r.quadrantTo == face;
+        if (!isFrom && !isTo) continue;
+        if (isFrom && isConvection(r) && r.nodeToId == ambientIdx) {
+            area += r.area;
+        } else if (isFrom && r.type == HeatTransferType::CONDUCTION && isCoreNode(s.nodes[r.nodeToId])) {
+            area += r.area;
+        } else if (r.type == HeatTransferType::CONDUCTION && isCrossCoil(s, r)) {
+            area += r.area;
+        }
+    }
+    return area / faceArea;
+}
+
+// The ring read back by the test: each wound leg's former, and the window's two faces.
+struct TwoCoilRing {
+    RingCoreExpected e;
+    std::array<std::optional<FormerExpected>, 2> formers;
+    std::array<bool, 2> isRoundFormer{};
+    double nearFaceX = 0, farFaceX = 0;
+};
+
+TwoCoilRing twoCoilRing(const OpenMagnetics::Magnetic& magnetic, const RingSolved& s) {
+    TwoCoilRing ring;
+    ring.e = ringCoreExpected(magnetic.get_core());
+    std::array<bool, 2> isWound{};
+    for (const auto& node : s.nodes) {
+        if (isCoilNode(node)) isWound[legRankOf(node, ring.e)] = true;
+    }
+    const auto columnShape = std::get<OpenMagnetics::Bobbin>(magnetic.get_coil().get_bobbin()).get_processed_description()->get_column_shape();
+    for (size_t leg = 0; leg < 2; ++leg) {
+        if (isWound[leg]) ring.formers[leg] = formerExpected(magnetic, ring.e, leg);
+        ring.isRoundFormer[leg] = columnShape == ColumnShape::ROUND;
+    }
+    ring.nearFaceX = ring.e.axisX[0] + ring.e.width[0] / 2.0;
+    ring.farFaceX = ring.nearFaceX + magnetic.get_core().get_processed_description()->get_winding_windows()[0].get_width().value();
+    return ring;
+}
+
+// A coil node's radius from its own leg's axis, and the length of the wrap of its window face.
+double radiusOf(const ThermalNetworkNode& node, const RingCoreExpected& e, size_t leg) {
+    return std::abs(node.physicalCoordinates[0] - e.axisX[leg]);
+}
+double windowFaceLength(const ThermalNetworkNode& node, const TwoCoilRing& ring, size_t leg) {
+    return wrapAt(radiusOf(node, ring.e, leg) + node.dimensions.width / 2.0, ring.formers[leg].value(), ring.isRoundFormer[leg]);
+}
+
+// D5.4 x D5.5: a front's area facing the window over a run of `height`, before the exposure scale.
+double windowAreaOver(const ThermalNetworkNode& node, const TwoCoilRing& ring, size_t leg, double height) {
+    if (ring.isRoundFormer[leg]) {
+        return 0.25 * windowFaceLength(node, ring, leg) * height;
+    }
+    return std::min(2.0 * ring.formers[leg]->halfDepth, ring.e.coreDepth) * height;
+}
+
+// D5.5's runs as the test reads them: strips cut at every item edge of both coils; per strip the near front (leg 0's
+// item reaching furthest into the window) and the far front (leg 1's item starting first). A strip whose lone front, or
+// either front of a pair, shows no window face is skipped and ends the run. A lone front faces the other leg's former
+// within its span (through its wall), else that leg's window face. Consecutive strips with the same fronts and the same
+// far surface form one run.
+struct WindowRun {
+    size_t near = kNoItem, far = kNoItem;   // indices into the items
+    double height = 0;
+    double surface = 0;
+    bool throughWall = false;
+};
+
+std::vector<WindowRun> windowRuns(const RingSolved& s, const TwoCoilRing& ring, const std::vector<CoilItem>& items,
+                                  const std::function<double(size_t, ThermalNodeFace)>& exposure) {
+    std::vector<double> ys;
+    for (const auto& it : items) {
+        ys.push_back(it.y0);
+        ys.push_back(it.y1);
+    }
+    std::sort(ys.begin(), ys.end());
+    std::vector<WindowRun> runs;
+    bool isOpen = false;
+    for (size_t b = 0; b + 1 < ys.size(); ++b) {
+        if (ys[b + 1] - ys[b] <= 1e-7) continue;
+        const bool continues = isOpen;
+        isOpen = false;
+        const double ym = (ys[b] + ys[b + 1]) / 2.0;
+        WindowRun strip;
+        for (size_t k = 0; k < items.size(); ++k) {
+            if (!(items[k].y0 < ym && ym < items[k].y1)) continue;
+            if (legRankOf(s.nodes[items[k].nodeIdx], ring.e) == 0) {
+                if (strip.near == kNoItem || items[k].x1 > items[strip.near].x1) strip.near = k;
+            } else if (strip.far == kNoItem || items[k].x0 < items[strip.far].x0) {
+                strip.far = k;
+            }
+        }
+        if (strip.near == kNoItem && strip.far == kNoItem) continue;
+        if (strip.near != kNoItem && strip.far != kNoItem) {
+            if (!(exposure(items[strip.near].nodeIdx, windowFaceOf(0)) > 0) || !(exposure(items[strip.far].nodeIdx, windowFaceOf(1)) > 0)) continue;
+        } else {
+            const size_t rank = strip.near != kNoItem ? 0 : 1;
+            if (!(exposure(items[rank == 0 ? strip.near : strip.far].nodeIdx, windowFaceOf(rank)) > 0)) continue;
+            const auto& other = ring.formers[1 - rank];
+            if (other && ym > other->bottomY - other->flange && ym < other->topY + other->flange) {
+                strip.throughWall = true;
+                strip.surface = rank == 0 ? ring.e.axisX[1] - other->halfWidth : ring.e.axisX[0] + other->halfWidth;
+            } else {
+                strip.surface = rank == 0 ? ring.farFaceX : ring.nearFaceX;
+            }
+        }
+        strip.height = ys[b + 1] - ys[b];
+        isOpen = true;
+        if (continues && runs.back().near == strip.near && runs.back().far == strip.far && runs.back().surface == strip.surface &&
+            runs.back().throughWall == strip.throughWall) {
+            runs.back().height += strip.height;
+        } else {
+            runs.push_back(strip);
+        }
+    }
+    return runs;
+}
+
+// Every coil item that is a window front somewhere, exposed or not.
+std::set<size_t> windowFronts(const RingSolved& s, const TwoCoilRing& ring) {
+    const auto items = coilItems(s.nodes);
+    std::set<size_t> fronts;
+    for (const auto& run : windowRuns(s, ring, items, [](size_t, ThermalNodeFace) { return 1.0; })) {
+        if (run.near != kNoItem) fronts.insert(items[run.near].nodeIdx);
+        if (run.far != kNoItem) fronts.insert(items[run.far].nodeIdx);
+    }
+    return fronts;
+}
+
+// T3b: a turn or tape of leg L joins only nodes of its own coil, Core_Column_L, a yoke or ambient, or, from its window
+// face, the other coil's front or the other leg; no RADIATION resistor joins a winding node to its own leg.
+void checkCoilLinks(const RingSolved& s, const TwoCoilRing& ring) {
+    const auto fronts = windowFronts(s, ring);
+    const size_t ambientIdx = s.nodes.size() - 1;
+    size_t checked = 0;
+    for (const auto& r : s.resistances) {
+        for (const bool isFromSide : {true, false}) {
+            const size_t a = isFromSide ? r.nodeFromId : r.nodeToId;
+            const size_t b = isFromSide ? r.nodeToId : r.nodeFromId;
+            const ThermalNodeFace aFace = isFromSide ? r.quadrantFrom : r.quadrantTo;
+            const ThermalNodeFace bFace = isFromSide ? r.quadrantTo : r.quadrantFrom;
+            const auto& nodeA = s.nodes[a];
+            const auto& nodeB = s.nodes[b];
+            if (!isCoilNode(nodeA)) continue;
+            ++checked;
+            INFO(nodeA.name << " -> " << nodeB.name << " " << magic_enum::enum_name(r.type) << " from " << magic_enum::enum_name(aFace));
+            const size_t leg = legRankOf(nodeA, ring.e);
+            if (isCoilNode(nodeB)) {
+                if (legRankOf(nodeB, ring.e) == leg) continue;
+                CHECK(aFace == windowFaceOf(leg));
+                CHECK(bFace == windowFaceOf(1 - leg));
+                CHECK(fronts.count(a) == 1);
+                CHECK(fronts.count(b) == 1);
+            } else if (nodeB.name == legName(ring.e, leg)) {
+                CHECK(r.type != HeatTransferType::RADIATION);
+            } else if (nodeB.name == legName(ring.e, 1 - leg)) {
+                CHECK(aFace == windowFaceOf(leg));
+            } else {
+                CHECK((b == ambientIdx || nodeB.part == ThermalNodePartType::CORE_TOP_YOKE || nodeB.part == ThermalNodePartType::CORE_BOTTOM_YOKE));
+            }
+        }
+    }
+    CHECK(checked > 0);
+}
+
+double hRadExpected(double t1, double t2, double emissivity) {
+    static const OpenMagnetics::Constants constants;
+    const double a = t1 + constants.kelvinOffset, b = t2 + constants.kelvinOffset;
+    return emissivity * constants.stefanBoltzmannConstant * (a * a + b * b) * (a + b);
+}
+
+double viewFactorExpected(double width, double height, double gap) {   // Incropera, Table 13.2, written here
+    const double x = width / gap, y = height / gap, x2 = 1.0 + x * x, y2 = 1.0 + y * y;
+    return 2.0 / (std::numbers::pi * x * y) *
+           (std::log(std::sqrt(x2 * y2 / (x2 + y2 - 1.0))) + x * std::sqrt(y2) * std::atan(x / std::sqrt(y2)) +
+            y * std::sqrt(x2) * std::atan(y / std::sqrt(x2)) - x * std::atan(x) - y * std::atan(y));
+}
+
+// D5's Rface of a round turn's window face across `gap`, over `share` of the face.
+double roundWindowFaceResistance(OpenMagnetics::Magnetic& magnetic, const ThermalNetworkNode& node, const TwoCoilRing& ring, size_t leg,
+                                 double gap, double share, double kAir) {
+    REQUIRE(node.part == ThermalNodePartType::TURN);
+    REQUIRE(node.crossSectionalShape == TurnCrossSectionalShape::ROUND);
+    return roundFaceResistance(node.dimensions.width / 2.0, gap, enamelAsAir(magnetic, node.windingIndex.value(), kAir), kAir,
+                               windowFaceLength(node, ring, leg), share);
+}
+
+bool isClose(double a, double b, double tolerance) {
+    return std::abs(a - b) <= tolerance * std::max(std::abs(a), std::abs(b));
+}
+
+// T3d: two networks hold the same nodes and the same resistors (a multiset keyed by ends, faces and type), with the
+// same values and temperatures.
+void checkSameNetwork(const RingSolved& a, const RingSolved& b, double tolerance) {
+    REQUIRE(a.nodes.size() == b.nodes.size());
+    for (size_t i = 0; i < a.nodes.size(); ++i) {
+        INFO(a.nodes[i].name);
+        REQUIRE(a.nodes[i].name == b.nodes[i].name);
+        CHECK(isClose(a.nodes[i].temperature, b.nodes[i].temperature, tolerance));
+        CHECK(isClose(a.nodes[i].powerDissipation, b.nodes[i].powerDissipation, tolerance));
+    }
+    using Key = std::tuple<std::string, std::string, std::string, std::string, std::string>;
+    auto keyed = [](const RingSolved& s) {
+        std::map<Key, std::vector<std::pair<double, double>>> resistors;
+        for (const auto& r : s.resistances) {
+            resistors[{s.nodes[r.nodeFromId].name, std::string(magic_enum::enum_name(r.quadrantFrom)), s.nodes[r.nodeToId].name,
+                       std::string(magic_enum::enum_name(r.quadrantTo)), std::string(magic_enum::enum_name(r.type))}]
+                .push_back({r.resistance, r.area});
+        }
+        for (auto& [key, values] : resistors) std::sort(values.begin(), values.end());
+        return resistors;
+    };
+    const auto ka = keyed(a), kb = keyed(b);
+    CHECK(ka.size() == kb.size());
+    for (const auto& [key, values] : ka) {
+        INFO(std::get<0>(key) << " " << std::get<1>(key) << " -> " << std::get<2>(key) << " " << std::get<3>(key) << " " << std::get<4>(key));
+        REQUIRE(kb.count(key) == 1);
+        const auto& other = kb.at(key);
+        REQUIRE(other.size() == values.size());
+        for (size_t i = 0; i < values.size(); ++i) {
+            CHECK(isClose(values[i].first, other[i].first, tolerance));
+            CHECK(isClose(values[i].second, other[i].second, tolerance));
+        }
+    }
+}
+
+// T5 on leg `leg`: each first-layer coil-to-leg link equals Rface + wall / (kp x footprint) and leaves the face toward
+// the leg; returns the links' resistances, in node order.
+std::vector<double> checkFormerLinks(OpenMagnetics::Magnetic& magnetic, const RingSolved& s, const TwoCoilRing& ring, size_t leg, double kAir) {
+    const auto& f = ring.formers[leg].value();
+    const size_t legIdx = nodeNamed(s.nodes, legName(ring.e, leg));
+    std::vector<CoilItem> items;
+    for (const auto& it : coilItems(s.nodes)) {
+        if (legRankOf(s.nodes[it.nodeIdx], ring.e) == leg) items.push_back(it);
+    }
+    auto innerEdge = [&](const CoilItem& it) { return leg == 0 ? it.x0 - ring.e.axisX[0] : ring.e.axisX[1] - it.x1; };
+    double first = std::numeric_limits<double>::max();
+    for (const auto& it : items) first = std::min(first, innerEdge(it));
+    std::vector<double> links;
+    size_t firstLayer = 0;
+    for (const auto& it : items) {
+        if (std::abs(innerEdge(it) - first) > 1e-12) continue;
+        ++firstLayer;
+        const auto& node = s.nodes[it.nodeIdx];
+        INFO(node.name);
+        REQUIRE(node.part == ThermalNodePartType::TURN);
+        const double length = wrapAt(radiusOf(node, ring.e, leg) - node.dimensions.width / 2.0, f, ring.isRoundFormer[leg]);
+        const double footprint = node.dimensions.height * length;
+        const double gap = innerEdge(it) - f.halfWidth;
+        const double expected = roundFaceResistance(node.dimensions.width / 2.0, std::max(gap, 0.0),
+                                                    enamelAsAir(magnetic, node.windingIndex.value(), kAir), kAir, length, 1.0) +
+                                (f.wall > 0 ? f.wall / (f.conductivity * footprint) : 0.0);
+        size_t found = 0;
+        for (const auto& link : s.resistances) {
+            if (link.type != HeatTransferType::CONDUCTION || link.nodeFromId != it.nodeIdx || link.nodeToId != legIdx) continue;
+            ++found;
+            CHECK(link.quadrantFrom == ownLegFaceOf(leg));
+            CHECK_THAT(link.area, WithinRel(footprint, 1e-9));
+            CHECK_THAT(link.resistance, WithinRel(expected, 1e-9));
+            links.push_back(link.resistance);
+        }
+        CHECK(found == 1);
+    }
+    CHECK(firstLayer > 0);
+    return links;
+}
+
+// T6 on leg `leg`: each coil-end link equals D5.6, with the flange in series when there is one; a bare tube's ends
+// land at +/- windowHeight / 2 and radiate to the yoke over the same area. Returns the number of links checked.
+size_t checkCoilEnds(OpenMagnetics::Magnetic& magnetic, const RingSolved& s, const TwoCoilRing& ring, size_t leg, double kAir) {
+    const auto& f = ring.formers[leg].value();
+    const auto& e = ring.e;
+    const size_t topIdx = nodeNamed(s.nodes, "Core_Top_Yoke"), bottomIdx = nodeNamed(s.nodes, "Core_Bottom_Yoke");
+    std::vector<CoilItem> items;
+    for (const auto& it : coilItems(s.nodes)) {
+        if (legRankOf(s.nodes[it.nodeIdx], e) == leg) items.push_back(it);
+    }
+    size_t links = 0, expectedLinks = 0;
+    for (size_t k = 0; k < items.size(); ++k) {
+        const auto& node = s.nodes[items[k].nodeIdx];
+        if (node.part != ThermalNodePartType::TURN) continue;
+        const double r = radiusOf(node, e, leg);
+        const double length = wrapAt(r, f, ring.isRoundFormer[leg]);
+        const double faceArea = node.dimensions.width * length;
+        const double clip = endClip(e, leg, f, ring.isRoundFormer[leg], r);
+        for (const bool isTop : {true, false}) {
+            const ThermalNodeFace face = isTop ? ThermalNodeFace::TANGENTIAL_LEFT : ThermalNodeFace::TANGENTIAL_RIGHT;
+            const size_t yoke = isTop ? topIdx : bottomIdx;
+            const double unshadowed = unshadowedEnd(items, k, isTop);
+            const double exposed = exposureOf(s, items[k].nodeIdx, face, faceArea);
+            const double share = clip * std::min(unshadowed, std::min(1.0, exposed));
+            const double surfaceY = f.flange > 0 ? (isTop ? f.topY : f.bottomY) : (isTop ? e.windowHeight / 2.0 : -e.windowHeight / 2.0);
+            const double gap = isTop ? surfaceY - items[k].y1 : items[k].y0 - surfaceY;
+            const ThermalResistanceElement* link = nullptr;
+            const ThermalResistanceElement* toYoke = nullptr;
+            for (const auto& res : s.resistances) {
+                if (res.nodeFromId != items[k].nodeIdx || res.quadrantFrom != face || res.nodeToId != yoke) continue;
+                if (res.type == HeatTransferType::CONDUCTION) link = &res;
+                if (res.type == HeatTransferType::RADIATION) toYoke = &res;
+            }
+            INFO(node.name << (isTop ? " top" : " bottom"));
+            if (!(unshadowed > 1e-12) || !(exposed > 0) || !(share > 0)) {
+                CHECK(link == nullptr);
+                continue;
+            }
+            ++expectedLinks;
+            REQUIRE(link != nullptr);
+            ++links;
+            const double area = share * faceArea;
+            const double expected = roundFaceResistance(node.dimensions.width / 2.0, std::max(gap, 0.0),
+                                                        enamelAsAir(magnetic, node.windingIndex.value(), kAir), kAir, length, share) +
+                                    (f.flange > 0 ? f.flange / (f.conductivity * area) : 0.0);
+            CHECK_THAT(link->area, WithinRel(area, 1e-9));
+            CHECK_THAT(link->resistance, WithinRel(expected, 1e-9));
+            if (f.flange == 0) {
+                CHECK_THAT(link->length, WithinRel(std::max(gap, 0.0), 1e-9));
+                REQUIRE(toYoke != nullptr);
+                CHECK_THAT(toYoke->area, WithinRel(area, 1e-9));
+            } else {
+                CHECK(toYoke == nullptr);
+            }
+        }
+    }
+    CHECK(links == expectedLinks);
+    return links;
+}
+
+std::vector<std::string> twoCoilFixtureIds() {
+    return {"F-UI-AB", "F-UI-LIST", "F-UI-CUT", "F-UI-CUT-LIST", "F-UI-TUBE", "F-UI-TAPE", "F-UI-TAPE-B", "F-UI-UNEQUAL", "F-UI-CONTIG"};
+}
+
+}  // namespace
+
+TEST_CASE("Ring: a coil on each leg reads the same on both legs", "[temperature][ring-network]") {
+    // T3a, with T13's F-UI-TAPE and T6's bare tubes: equal coils on equal legs. Core_Column_0 equals Core_Column_1, and
+    // the hottest and mean turn of each leg are equal (1e-6); the heat balances (2 %).
+    auto& settings = Settings::GetInstance();
+    for (const std::string id : {"F-UI-AB", "F-UI-LIST", "F-UI-CUT", "F-UI-CUT-LIST", "F-UI-TUBE", "F-UI-TAPE"}) {
+        INFO(id);
+        settings.reset();
+        auto magnetic = ringFixture(id);
+        auto s = ringSolve(magnetic, 2.0, 0.01);
+        const auto e = ringCoreExpected(magnetic.get_core());
+        CHECK_THAT(nodeTemperature(s, legName(e, 0)), WithinRel(nodeTemperature(s, legName(e, 1)), 1e-6));
+        const auto legs = turnsPerLeg(s, e);
+        REQUIRE(legs[0].count > 0);
+        CHECK(legs[0].count == legs[1].count);
+        CHECK_THAT(legs[0].hottest, WithinRel(legs[1].hottest, 1e-6));
+        CHECK_THAT(legs[0].mean, WithinRel(legs[1].mean, 1e-6));
+        CHECK_THAT(s.heatToAmbient, WithinRel(s.injected, 0.02));
+    }
+    settings.reset();
+}
+
+TEST_CASE("Ring: no other cross-coil link", "[temperature][ring-network]") {
+    // T3b (also T13 and T23's): on every two-coil fixture a coil node joins only its own coil, its own leg (never by
+    // radiation), a yoke or ambient, or, from its window face, the other coil's front or the other leg.
+    auto& settings = Settings::GetInstance();
+    for (const auto& id : twoCoilFixtureIds()) {
+        INFO(id);
+        settings.reset();
+        auto magnetic = ringFixture(id);
+        auto s = ringSolve(magnetic, 2.0, 0.01);
+        checkCoilLinks(s, twoCoilRing(magnetic, s));
+        CHECK_THAT(s.heatToAmbient, WithinRel(s.injected, 0.02));
+    }
+    settings.reset();
+}
+
+TEST_CASE("Ring: swapped losses swap the legs", "[temperature][ring-network]") {
+    // T3c: unequal losses on F-UI-AB, then swapped: the legs, and each leg's hottest and mean turn, swap; each yoke
+    // equals itself (1e-6).
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto magnetic = ringFixture("F-UI-AB");
+    const auto e = ringCoreExpected(magnetic.get_core());
+    auto a = ringSolvePerLeg(magnetic, 2.0, {0.02, 0.005});
+    auto b = ringSolvePerLeg(magnetic, 2.0, {0.005, 0.02});
+    CHECK_THAT(nodeTemperature(a, legName(e, 0)), WithinRel(nodeTemperature(b, legName(e, 1)), 1e-6));
+    CHECK_THAT(nodeTemperature(a, legName(e, 1)), WithinRel(nodeTemperature(b, legName(e, 0)), 1e-6));
+    CHECK_THAT(nodeTemperature(a, "Core_Top_Yoke"), WithinRel(nodeTemperature(b, "Core_Top_Yoke"), 1e-6));
+    CHECK_THAT(nodeTemperature(a, "Core_Bottom_Yoke"), WithinRel(nodeTemperature(b, "Core_Bottom_Yoke"), 1e-6));
+    const auto legsA = turnsPerLeg(a, e), legsB = turnsPerLeg(b, e);
+    for (size_t leg = 0; leg < 2; ++leg) {
+        CHECK_THAT(legsA[leg].hottest, WithinRel(legsB[1 - leg].hottest, 1e-6));
+        CHECK_THAT(legsA[leg].mean, WithinRel(legsB[1 - leg].mean, 1e-6));
+    }
+    CHECK(legsA[0].mean > legsA[1].mean);
+    settings.reset();
+}
+
+TEST_CASE("Ring: a bobbin list gives the scalar record's network", "[temperature][ring-network]") {
+    // T3d: F-UI-LIST against F-UI-AB, and F-UI-CUT-LIST against F-UI-CUT: the same nodes, resistors and temperatures (1e-9).
+    auto& settings = Settings::GetInstance();
+    for (const auto& [listId, scalarId] : std::vector<std::pair<std::string, std::string>>{{"F-UI-LIST", "F-UI-AB"}, {"F-UI-CUT-LIST", "F-UI-CUT"}}) {
+        INFO(listId << " against " << scalarId);
+        settings.reset();
+        auto listed = ringSolve(ringFixture(listId), 2.0, 0.01);
+        settings.reset();
+        auto scalar = ringSolve(ringFixture(scalarId), 2.0, 0.01);
+        checkSameNetwork(listed, scalar, 1e-9);
+    }
+    settings.reset();
+}
+
+TEST_CASE("Ring: the coil-to-coil link in closed form", "[temperature][ring-network]") {
+    // T3e on F-UI-AB. Per run with both fronts exposed: one CONDUCTION resistor between the fronts, Rface(near, g / 2, sN)
+    // + Rface(far, g / 2, sF) over the smaller front area; one RADIATION resistor between them over the same area with
+    // the effective emissivity of the aligned-rectangle F (the shorter front's window depth by the run's height, g
+    // apart); one RADIATION resistor from each front to ambient over (1 - F) of its own run area (each 1e-9). Nothing
+    // else joins the coils. With equal coils the heat through the pairs sums to 0 (1e-9 W).
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto magnetic = ringFixture("F-UI-AB");
+    const TemperatureConfig base;
+    const double kAir = gapAir(base.ambientTemperature);
+    auto s = ringSolve(magnetic, 2.0, 0.01, base);
+    const auto ring = twoCoilRing(magnetic, s);
+    const size_t ambientIdx = s.nodes.size() - 1;
+    for (size_t windingIndex = 0; windingIndex < 2; ++windingIndex) {
+        // the windings are enamelled: their faces take the default emissivity (ABT #838)
+        auto wire = magnetic.get_mutable_coil().resolve_wire(windingIndex);
+        REQUIRE(wire.resolve_coating());
+        REQUIRE(wire.resolve_coating()->get_type().value() != InsulationWireCoatingType::BARE);
+    }
+    const double eNear = base.surfaceEmissivity, eFar = base.surfaceEmissivity;
+    const auto items = coilItems(s.nodes);
+    auto faceArea = [&](size_t nodeIdx) {
+        const auto& node = s.nodes[nodeIdx];
+        return node.dimensions.height * windowFaceLength(node, ring, legRankOf(node, ring.e));
+    };
+    auto exposure = [&](size_t nodeIdx, ThermalNodeFace face) { return exposureAcross(s, nodeIdx, face, faceArea(nodeIdx)); };
+    const auto runs = windowRuns(s, ring, items, exposure);
+    std::map<size_t, double> cover;   // node -> the share of its window face the runs cover
+    for (const auto& run : runs) {
+        for (size_t k : {run.near, run.far}) {
+            if (k != kNoItem) cover[items[k].nodeIdx] += run.height / s.nodes[items[k].nodeIdx].dimensions.height;
+        }
+    }
+    size_t pairRuns = 0, crossConduction = 0, crossRadiation = 0;
+    for (const auto& r : s.resistances) {
+        if (!isCrossCoil(s, r)) continue;
+        crossConduction += r.type == HeatTransferType::CONDUCTION;
+        crossRadiation += r.type == HeatTransferType::RADIATION;
+        CHECK((r.type == HeatTransferType::CONDUCTION || r.type == HeatTransferType::RADIATION));
+    }
+    for (const auto& run : runs) {
+        if (run.near == kNoItem || run.far == kNoItem) continue;
+        ++pairRuns;
+        const size_t nearIdx = items[run.near].nodeIdx, farIdx = items[run.far].nodeIdx;
+        const auto& nearNode = s.nodes[nearIdx];
+        const auto& farNode = s.nodes[farIdx];
+        INFO(nearNode.name << " faces " << farNode.name << " over " << run.height);
+        const double areaNear = windowAreaOver(nearNode, ring, 0, run.height) * std::min(1.0, exposure(nearIdx, windowFaceOf(0)) / cover.at(nearIdx));
+        const double areaFar = windowAreaOver(farNode, ring, 1, run.height) * std::min(1.0, exposure(farIdx, windowFaceOf(1)) / cover.at(farIdx));
+        const double gap = items[run.far].x0 - items[run.near].x1;
+        REQUIRE(gap > 0);
+        const double expectedR = roundWindowFaceResistance(magnetic, nearNode, ring, 0, gap / 2.0, areaNear / faceArea(nearIdx), kAir) +
+                                 roundWindowFaceResistance(magnetic, farNode, ring, 1, gap / 2.0, areaFar / faceArea(farIdx), kAir);
+        const double depth = std::min(std::min(2.0 * ring.formers[0]->halfDepth, ring.e.coreDepth), std::min(2.0 * ring.formers[1]->halfDepth, ring.e.coreDepth));
+        const double F = viewFactorExpected(depth, run.height, gap);
+        const double exchange = 1.0 / ((1.0 - eNear) / eNear + 1.0 / F + (1.0 - eFar) / eFar);
+        const ThermalResistanceElement* conduction = nullptr;
+        const ThermalResistanceElement* radiation = nullptr;
+        for (const auto& r : s.resistances) {
+            const bool isPair = (r.nodeFromId == nearIdx && r.nodeToId == farIdx) || (r.nodeFromId == farIdx && r.nodeToId == nearIdx);
+            if (!isPair || !isClose(r.area, std::min(areaNear, areaFar), 1e-9)) continue;
+            if (r.type == HeatTransferType::CONDUCTION) conduction = &r;
+            if (r.type == HeatTransferType::RADIATION) radiation = &r;
+        }
+        REQUIRE(conduction != nullptr);
+        CHECK_THAT(conduction->resistance, WithinRel(expectedR, 1e-9));
+        CHECK_THAT(conduction->length, WithinRel(gap, 1e-9));
+        REQUIRE(radiation != nullptr);
+        CHECK_THAT(radiation->emissivity, WithinRel(exchange, 1e-9));
+        CHECK_THAT(radiation->resistance * radiation->area, WithinRel(1.0 / hRadExpected(nearNode.temperature, farNode.temperature, exchange), 1e-9));
+        for (const auto& [idx, face, area, emissivity] : std::vector<std::tuple<size_t, ThermalNodeFace, double, double>>{
+                 {nearIdx, windowFaceOf(0), (1.0 - F) * areaNear, eNear}, {farIdx, windowFaceOf(1), (1.0 - F) * areaFar, eFar}}) {
+            const ThermalResistanceElement* open = nullptr;
+            for (const auto& r : s.resistances) {
+                if (r.type == HeatTransferType::RADIATION && r.nodeFromId == idx && r.quadrantFrom == face && r.nodeToId == ambientIdx &&
+                    isClose(r.area, area, 1e-9)) {
+                    open = &r;
+                }
+            }
+            INFO("open end of " << s.nodes[idx].name);
+            REQUIRE(open != nullptr);
+            CHECK_THAT(open->emissivity, WithinRel(emissivity, 1e-12));
+            CHECK_THAT(open->resistance * open->area, WithinRel(1.0 / hRadExpected(s.nodes[idx].temperature, base.ambientTemperature, emissivity), 1e-9));
+        }
+    }
+    std::cout << "F-UI-AB: " << pairRuns << " run(s) with both fronts exposed" << std::endl;
+    CHECK(pairRuns > 0);
+    CHECK(crossConduction == pairRuns);
+    CHECK(crossRadiation == pairRuns);
+    CHECK(std::abs(heatAcrossTheWindow(s, ring.e)) < 1e-9);
+    settings.reset();
+}
+
+TEST_CASE("Ring: formers of two coils in closed form", "[temperature][ring-network]") {
+    // T5 on two coils: on each leg every first-layer link equals Rface + wall / (kp x footprint) and nothing else (1e-9).
+    // F-UI-LIST gives F-UI-AB's formers, and F-UI-CUT-LIST (each leg its own record) F-UI-CUT's (both legs from the
+    // scalar record), to 1e-12; the two legs of each give the same links (1e-9).
+    auto& settings = Settings::GetInstance();
+    std::map<std::string, std::array<std::vector<double>, 2>> linksOf;
+    const TemperatureConfig base;
+    const double kAir = gapAir(base.ambientTemperature);
+    for (const std::string id : {"F-UI-AB", "F-UI-LIST", "F-UI-CUT", "F-UI-CUT-LIST"}) {
+        INFO(id);
+        settings.reset();
+        auto magnetic = ringFixture(id);
+        auto s = ringSolve(magnetic, 2.0, 0.01, base);
+        const auto ring = twoCoilRing(magnetic, s);
+        for (size_t leg = 0; leg < 2; ++leg) {
+            REQUIRE(ring.formers[leg]);
+            linksOf[id][leg] = checkFormerLinks(magnetic, s, ring, leg, kAir);
+        }
+        REQUIRE(linksOf[id][0].size() == linksOf[id][1].size());
+        for (size_t i = 0; i < linksOf[id][0].size(); ++i) CHECK_THAT(linksOf[id][1][i], WithinRel(linksOf[id][0][i], 1e-9));
+    }
+    for (const auto& [listId, scalarId] : std::vector<std::pair<std::string, std::string>>{{"F-UI-LIST", "F-UI-AB"}, {"F-UI-CUT-LIST", "F-UI-CUT"}}) {
+        for (size_t leg = 0; leg < 2; ++leg) {
+            INFO(listId << " against " << scalarId << ", leg " << leg);
+            REQUIRE(linksOf[listId][leg].size() == linksOf[scalarId][leg].size());
+            for (size_t i = 0; i < linksOf[listId][leg].size(); ++i) {
+                CHECK_THAT(linksOf[listId][leg][i], WithinRel(linksOf[scalarId][leg][i], 1e-12));
+            }
+        }
+    }
+    settings.reset();
+}
+
+TEST_CASE("Ring: two bare tubes' coil ends in closed form", "[temperature][ring-network]") {
+    // T6 on F-UI-TUBE: no Bobbin_ node; on each leg every coil-end link equals D5.6 (1e-9), lands at +/- windowHeight / 2
+    // and has its radiation half to the yoke over the same area.
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto magnetic = ringFixture("F-UI-TUBE");
+    const TemperatureConfig base;
+    auto s = ringSolve(magnetic, 2.0, 0.01, base);
+    const auto ring = twoCoilRing(magnetic, s);
+    for (const auto& node : s.nodes) CHECK(node.name.rfind("Bobbin_", 0) == std::string::npos);
+    for (size_t leg = 0; leg < 2; ++leg) {
+        INFO("leg " << leg);
+        REQUIRE(ring.formers[leg]);
+        REQUIRE(ring.formers[leg]->flange == 0.0);
+        CHECK(checkCoilEnds(magnetic, s, ring, leg, gapAir(base.ambientTemperature)) > 0);
+    }
+    settings.reset();
+}
+
+TEST_CASE("Ring: one coil unpowered", "[temperature][ring-network]") {
+    // T12 on F-UI-AB with leg 1's coil unpowered: coil 1 above ambient and below coil 0; the heat through the coil-to-coil
+    // link positive, from coil 0 to coil 1; no node hotter than with both coils powered.
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto magnetic = ringFixture("F-UI-AB");
+    const auto e = ringCoreExpected(magnetic.get_core());
+    auto unpowered = ringSolvePerLeg(magnetic, 2.0, {0.01, 0.0});
+    auto equal = ringSolvePerLeg(magnetic, 2.0, {0.01, 0.01});
+    const auto legs = turnsPerLeg(unpowered, e);
+    CHECK(legs[1].mean > 25.0);
+    CHECK(legs[1].hottest < legs[0].hottest);
+    CHECK(legs[1].mean < legs[0].mean);
+    CHECK(heatAcrossTheWindow(unpowered, e) > 0);
+    REQUIRE(unpowered.nodes.size() == equal.nodes.size());
+    for (size_t i = 0; i < unpowered.nodes.size(); ++i) {
+        INFO(unpowered.nodes[i].name);
+        CHECK(unpowered.nodes[i].temperature <= equal.nodes[i].temperature);
+    }
+    CHECK_THAT(unpowered.heatToAmbient, WithinRel(unpowered.injected, 0.02));
+    settings.reset();
+}
+
+TEST_CASE("Ring: a foil front meets a tape front", "[temperature][ring-network]") {
+    // T13 on F-UI-TAPE-B: the first coil ends on a foil with no tape over it, the second on a tape. No turn-to-turn or
+    // turn-to-tape link joins the coils: every resistor between them joins the two fronts of a run, one CONDUCTION per
+    // run with both fronts exposed.
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto magnetic = ringFixture("F-UI-TAPE-B");
+    auto s = ringSolve(magnetic, 2.0, 0.01);
+    const auto ring = twoCoilRing(magnetic, s);
+    const auto items = coilItems(s.nodes);
+    auto exposure = [&](size_t nodeIdx, ThermalNodeFace face) {
+        const auto& node = s.nodes[nodeIdx];
+        return exposureAcross(s, nodeIdx, face, node.dimensions.height * windowFaceLength(node, ring, legRankOf(node, ring.e)));
+    };
+    std::map<std::pair<size_t, size_t>, size_t> pairRuns;
+    for (const auto& run : windowRuns(s, ring, items, exposure)) {
+        if (run.near != kNoItem && run.far != kNoItem) ++pairRuns[{items[run.near].nodeIdx, items[run.far].nodeIdx}];
+    }
+    REQUIRE(!pairRuns.empty());
+    std::map<std::pair<size_t, size_t>, size_t> conductions;
+    for (const auto& r : s.resistances) {
+        if (!isCrossCoil(s, r)) continue;
+        INFO(s.nodes[r.nodeFromId].name << " -> " << s.nodes[r.nodeToId].name << " " << magic_enum::enum_name(r.type));
+        const bool isNearFirst = legRankOf(s.nodes[r.nodeFromId], ring.e) == 0;
+        const std::pair<size_t, size_t> pair = isNearFirst ? std::make_pair(r.nodeFromId, r.nodeToId) : std::make_pair(r.nodeToId, r.nodeFromId);
+        CHECK(pairRuns.count(pair) == 1);
+        if (r.type == HeatTransferType::CONDUCTION) ++conductions[pair];
+    }
+    CHECK(conductions == pairRuns);
+    checkCoilLinks(s, ring);
+    CHECK_THAT(s.heatToAmbient, WithinRel(s.injected, 0.02));
+    settings.reset();
+}
+
+TEST_CASE("Ring: each coil's tapes stay in its coil", "[temperature][ring-network]") {
+    // T22 on F-UI-CONTIG (C56): coil A's turn-turn and turn-tape resistors, a multiset keyed by node names, faces and type,
+    // equal those of coil A alone on the same core with leg 1 bare (1e-12). Coil B's tapes stand at heights between coil
+    // A's turns; read by a y-only test they would cut coil A's links.
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto both = ringFixture("F-UI-CONTIG");
+    const auto e = ringCoreExpected(both.get_core());
+    json coil = toJson(both.get_coil());
+    std::set<std::string> secondLeg;
+    for (const auto& section : coil["sectionsDescription"]) {
+        if (section.at("windingWindow") == 1) secondLeg.insert(section.at("name").get<std::string>());
+    }
+    REQUIRE(!secondLeg.empty());
+    auto alone = assemble(both.get_core(), dropSections(coil, secondLeg));
+    auto withB = ringSolve(both, 2.0, 0.01);
+    settings.reset();
+    auto withoutB = ringSolve(alone, 2.0, 0.01);
+    using Key = std::tuple<std::string, std::string, std::string, std::string, std::string>;
+    auto coilALinks = [&](const RingSolved& s) {
+        std::map<Key, std::vector<double>> links;
+        for (const auto& r : s.resistances) {
+            const auto& a = s.nodes[r.nodeFromId];
+            const auto& b = s.nodes[r.nodeToId];
+            if (r.type != HeatTransferType::CONDUCTION || !isCoilNode(a) || !isCoilNode(b)) continue;
+            if (legRankOf(a, e) != 0 || legRankOf(b, e) != 0) continue;
+            links[{a.name, std::string(magic_enum::enum_name(r.quadrantFrom)), b.name, std::string(magic_enum::enum_name(r.quadrantTo)),
+                   std::string(magic_enum::enum_name(r.type))}].push_back(r.resistance);
+        }
+        for (auto& [key, values] : links) std::sort(values.begin(), values.end());
+        return links;
+    };
+    const auto linksWithB = coilALinks(withB), linksWithoutB = coilALinks(withoutB);
+    size_t turnToTape = 0;
+    for (const auto& [key, values] : linksWithoutB) {
+        const auto& from = withoutB.nodes[nodeNamed(withoutB.nodes, std::get<0>(key))];
+        const auto& to = withoutB.nodes[nodeNamed(withoutB.nodes, std::get<2>(key))];
+        turnToTape += from.part == ThermalNodePartType::INSULATION_LAYER || to.part == ThermalNodePartType::INSULATION_LAYER;
+    }
+    CHECK(turnToTape > 0);
+    CHECK(linksWithB.size() == linksWithoutB.size());
+    for (const auto& [key, values] : linksWithoutB) {
+        INFO(std::get<0>(key) << " " << std::get<1>(key) << " -> " << std::get<2>(key) << " " << std::get<3>(key));
+        REQUIRE(linksWithB.count(key) == 1);
+        REQUIRE(linksWithB.at(key).size() == values.size());
+        for (size_t i = 0; i < values.size(); ++i) CHECK_THAT(linksWithB.at(key)[i], WithinRel(values[i], 1e-12));
+    }
+    settings.reset();
+}
+
+TEST_CASE("Ring: coils of different shape", "[temperature][ring-network]") {
+    // T23 on F-UI-UNEQUAL: the second coil is shorter and thinner. Where the first coil's front faces no coil, its link
+    // to leg 1 runs through leg 1's former wall within that former's span, and to the window face (farFaceX) with no
+    // wall outside it, each equal to its closed form (1e-9); the heat balances (2 %); T3b holds.
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto magnetic = ringFixture("F-UI-UNEQUAL");
+    const TemperatureConfig base;
+    const double kAir = gapAir(base.ambientTemperature);
+    auto s = ringSolve(magnetic, 2.0, 0.01, base);
+    const auto ring = twoCoilRing(magnetic, s);
+    REQUIRE(ring.formers[0]);
+    REQUIRE(ring.formers[1]);
+    const size_t farLeg = nodeNamed(s.nodes, legName(ring.e, 1));
+    const auto items = coilItems(s.nodes);
+    auto faceArea = [&](size_t nodeIdx) {
+        const auto& node = s.nodes[nodeIdx];
+        return node.dimensions.height * windowFaceLength(node, ring, legRankOf(node, ring.e));
+    };
+    auto exposure = [&](size_t nodeIdx, ThermalNodeFace face) { return exposureAcross(s, nodeIdx, face, faceArea(nodeIdx)); };
+    const auto runs = windowRuns(s, ring, items, exposure);
+    std::map<size_t, double> cover;
+    std::set<size_t> inPair;   // fronts that also face the other coil: their exposure holds a link of another area
+    for (const auto& run : runs) {
+        for (size_t k : {run.near, run.far}) {
+            if (k != kNoItem) cover[items[k].nodeIdx] += run.height / s.nodes[items[k].nodeIdx].dimensions.height;
+        }
+        if (run.near != kNoItem && run.far != kNoItem) {
+            inPair.insert(items[run.near].nodeIdx);
+            inPair.insert(items[run.far].nodeIdx);
+        }
+    }
+    size_t throughWall = 0, outsideSpan = 0;
+    for (const auto& run : runs) {
+        if (run.near == kNoItem || run.far != kNoItem) continue;
+        const size_t nearIdx = items[run.near].nodeIdx;
+        if (inPair.count(nearIdx)) continue;
+        const auto& node = s.nodes[nearIdx];
+        INFO(node.name << (run.throughWall ? " through the wall" : " to the window face") << " over " << run.height);
+        const double area = windowAreaOver(node, ring, 0, run.height) * std::min(1.0, exposure(nearIdx, windowFaceOf(0)) / cover.at(nearIdx));
+        const double gap = run.surface - items[run.near].x1;
+        REQUIRE(gap > 0);
+        const double expected = roundWindowFaceResistance(magnetic, node, ring, 0, gap, area / faceArea(nearIdx), kAir) +
+                                (run.throughWall && ring.formers[1]->wall > 0 ? ring.formers[1]->wall / (ring.formers[1]->conductivity * area) : 0.0);
+        const ThermalResistanceElement* link = nullptr;
+        for (const auto& r : s.resistances) {
+            if (r.type == HeatTransferType::CONDUCTION && r.nodeFromId == nearIdx && r.nodeToId == farLeg && isClose(r.area, area, 1e-9)) link = &r;
+        }
+        REQUIRE(link != nullptr);
+        CHECK_THAT(link->resistance, WithinRel(expected, 1e-9));
+        CHECK_THAT(link->length, WithinRel(gap, 1e-9));
+        (run.throughWall ? throughWall : outsideSpan)++;
+    }
+    double coilLow = std::numeric_limits<double>::max(), coilHigh = -coilLow;
+    for (const auto& it : items) {
+        if (legRankOf(s.nodes[it.nodeIdx], ring.e) != 0) continue;
+        coilLow = std::min(coilLow, it.y0);
+        coilHigh = std::max(coilHigh, it.y1);
+    }
+    std::cout << "F-UI-UNEQUAL: " << throughWall << " lone-front run(s) through leg 1's former wall, " << outsideSpan
+              << " to the window face outside its span (leg 1 former with its flanges spans " << ring.formers[1]->bottomY - ring.formers[1]->flange
+              << " to " << ring.formers[1]->topY + ring.formers[1]->flange << " m; the first coil " << coilLow << " to " << coilHigh << " m)" << std::endl;
+    CHECK(throughWall > 0);
+    CHECK(outsideSpan > 0);
+    checkCoilLinks(s, ring);
+    CHECK_THAT(s.heatToAmbient, WithinRel(s.injected, 0.02));
+    settings.reset();
+}
+
+TEST_CASE("Ring: simulate converges on two coils", "[temperature][ring-network]") {
+    // Review focus 1: MagneticSimulator's loss-temperature loop builds the network many times; with a coil on each leg
+    // it must converge, at a 25 kHz sine. The two windings take the same current (ratio 1), so their ampere-turns add:
+    // 0.12 A peak to peak drives the ungapped core to about 0.19 T, warm enough that the loop takes more than one
+    // iterate (0.05 A gave 0.08 T, a 1.6 K rise, done in one; 2 A gave 3.1 T and 11 kW of core loss, and the loop
+    // found no steady temperature, as it should).
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto magnetic = ringFixture("F-UI-AB");
+    auto inputs = OpenMagnetics::Inputs::create_quick_operating_point_only_current(25000, 1e-3, 25, WaveformLabel::SINUSOIDAL, 0.12, 0.5, 0.0, {1.0});
+    OpenMagnetics::Mas simulated;
+    REQUIRE_NOTHROW(simulated = MagneticSimulator().simulate(inputs, magnetic));
+    REQUIRE(simulated.get_outputs().size() == 1);
+    // A point with no thermal operating point carries the reason in its core losses (ABT #2075).
+    const std::string reason = simulated.get_outputs()[0].get_core_losses() ? simulated.get_outputs()[0].get_core_losses()->get_method_used() : std::string("no core losses");
+    INFO(reason);
+    REQUIRE(simulated.get_outputs()[0].get_temperature());
+    const double hottest = simulated.get_outputs()[0].get_temperature()->get_maximum_temperature();
+    std::cout << std::setprecision(10) << "F-UI-AB simulated at 25 kHz: maximum temperature " << hottest << " C";
+    if (simulated.get_outputs()[0].get_core_losses()) {
+        const auto coreLosses = simulated.get_outputs()[0].get_core_losses().value();
+        std::cout << ", core losses " << coreLosses.get_core_losses() << " W at " << coreLosses.get_temperature() << " C";
+        if (coreLosses.get_magnetic_flux_density() && coreLosses.get_magnetic_flux_density()->get_processed() &&
+            coreLosses.get_magnetic_flux_density()->get_processed()->get_peak()) {
+            std::cout << " (Bpk " << coreLosses.get_magnetic_flux_density()->get_processed()->get_peak().value() << " T)";
+        }
+    }
+    if (simulated.get_outputs()[0].get_winding_losses()) {
+        std::cout << ", winding losses " << simulated.get_outputs()[0].get_winding_losses()->get_winding_losses() << " W";
+    }
+    std::cout << std::endl;
+    CHECK(std::isfinite(hottest));
+    CHECK(hottest > 25.0);
+    settings.reset();
+}
+
+TEST_CASE("Ring: size of a big two-coil network", "[.ring-network-time]") {
+    // T15 on F-BIG: node count, resistor count and seconds, printed; no limit (decision 5).
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto magnetic = ringFixture("F-BIG");
+    const auto start = std::chrono::steady_clock::now();
+    auto s = ringSolve(magnetic, 2.0, 0.001);
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    std::cout << "F-BIG: " << s.nodes.size() << " nodes, " << s.resistances.size() << " resistors, " << s.result.iterationsToConverge
+              << " iterations, " << seconds << " s" << std::endl;
+    settings.reset();
+}
+
+TEST_CASE("Ring: two-coil numbers", "[.ring-two-coil-print]") {
+    // The numbers the S4 report quotes, printed: F-UI-AB with equal coils and with leg 1 unpowered, F-UI-A alone,
+    // F-UI-UNEQUAL.
+    auto& settings = Settings::GetInstance();
+    auto print = [&](const std::string& label, const OpenMagnetics::Magnetic& magnetic, const RingSolved& s) {
+        const auto e = ringCoreExpected(magnetic.get_core());
+        size_t hottest = 0;
+        for (size_t i = 0; i < s.nodes.size(); ++i) {
+            if (s.nodes[i].temperature > s.nodes[hottest].temperature) hottest = i;
+        }
+        const auto legs = turnsPerLeg(s, e);
+        double conduction = 0, radiation = 0;   // the coil-to-coil resistors in parallel, as conductances
+        size_t pairs = 0;
+        for (const auto& r : s.resistances) {
+            if (!isCrossCoil(s, r)) continue;
+            (r.type == HeatTransferType::CONDUCTION ? conduction : radiation) += 1.0 / r.resistance;
+            pairs += r.type == HeatTransferType::CONDUCTION;
+        }
+        std::cout << std::setprecision(6) << label << ": hottest " << s.nodes[hottest].name << " " << s.nodes[hottest].temperature
+                  << " C; mean turn leg 0 " << legs[0].mean << " C, leg 1 " << legs[1].mean << " C; hottest turn leg 0 "
+                  << legs[0].hottest << " C, leg 1 " << legs[1].hottest << " C; legs " << nodeTemperature(s, legName(e, 0)) << " / "
+                  << nodeTemperature(s, legName(e, 1)) << " C; yokes " << nodeTemperature(s, "Core_Top_Yoke") << " / "
+                  << nodeTemperature(s, "Core_Bottom_Yoke") << " C; injected " << s.injected << " W, to ambient " << s.heatToAmbient
+                  << " W; " << pairs << " coil-to-coil runs, conduction " << (conduction > 0 ? 1.0 / conduction : 0.0)
+                  << " K/W, radiation " << (radiation > 0 ? 1.0 / radiation : 0.0) << " K/W in parallel; heat across "
+                  << heatAcrossTheWindow(s, e) << " W; " << s.nodes.size() << " nodes, " << s.resistances.size() << " resistors, "
+                  << s.result.iterationsToConverge << " iterations" << std::endl;
+    };
+    settings.reset();
+    auto ab = ringFixture("F-UI-AB");
+    print("F-UI-AB equal", ab, ringSolvePerLeg(ab, 2.0, {0.01, 0.01}));
+    print("F-UI-AB leg 1 unpowered", ab, ringSolvePerLeg(ab, 2.0, {0.01, 0.0}));
+    print("F-UI-AB unequal 0.02/0.005", ab, ringSolvePerLeg(ab, 2.0, {0.02, 0.005}));
+    settings.reset();
+    auto a = ringFixture("F-UI-A");
+    print("F-UI-A alone", a, ringSolve(a, 2.0, 0.01));
+    settings.reset();
+    auto unequal = ringFixture("F-UI-UNEQUAL");
+    print("F-UI-UNEQUAL", unequal, ringSolve(unequal, 2.0, 0.01));
     settings.reset();
 }

@@ -422,11 +422,6 @@ void Temperature::resolveRing() {
     if (formerMaterials.size() > 1) {
         throw NotImplementedException(who + "two formers of different plastics on one two-leg core");   // R10
     }
-    if (reading.windowOfLeg.size() == 2) {
-        // A coil on each leg is the next step of the ring work; until then it is refused as it always was, after
-        // the guards, so a two-coil input that breaks one of them hears which.
-        resolveLateralPlacement();
-    }
     ring.sectionlessColumn = reading.sectionlessColumn;
     for (const auto& layer : coil.get_layers_description_insulation()) {
         const auto section = layer.get_section();
