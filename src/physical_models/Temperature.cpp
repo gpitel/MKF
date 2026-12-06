@@ -546,8 +546,8 @@ void Temperature::createThermalNodes() {
     // ABT #1735: a winding wound on a lateral leg gets its own window in the concentric network.
     _lateralPlacement.reset();
     _ringTopology.reset();
-    if (!_isToroidal && _config.coreOnly && isTwoLegRingFamily(core.get_shape_family())) {
-        resolveRing();   // TemperatureRing.cpp: a two-leg core (U, UI, UR, UT, C) gets its own core nodes
+    if (!_isToroidal && isTwoLegRingFamily(core.get_shape_family()) && (_config.coreOnly || !_isPlanar)) {
+        resolveRing();   // TemperatureRing.cpp: a two-leg core (U, UI, UR, UT, C) gets its own network
     } else if (!_config.coreOnly && !_isToroidal && ReluctanceNetwork::has_non_main_placement(_magnetic)) {
         resolveLateralPlacement();
     }
@@ -561,7 +561,9 @@ void Temperature::createThermalNodes() {
     }
 
     if (!_config.coreOnly) {
-        createBobbinNodes();
+        if (!_ringTopology) {
+            createBobbinNodes();   // a ring's formers are part of its coil-to-leg links
+        }
         createInsulationLayerNodes();
         createTurnNodes();
     }
@@ -678,6 +680,9 @@ size_t Temperature::woundColumnOfSection(const std::optional<std::string>& secti
     if (!_lateralPlacement) {
         throw std::logic_error("Temperature::woundColumnOfSection called without a lateral placement.");
     }
+    if (!sectionName && _ringTopology && _ringTopology->sectionlessColumn) {
+        return _ringTopology->sectionlessColumn.value();   // a ring bobbin's one window (C32)
+    }
     if (!sectionName) {
         throw std::runtime_error("Temperature: " + what + " has no section; the column it is wound on is unknown.");
     }
@@ -706,6 +711,16 @@ bool Temperature::isLegWound(size_t columnIndex) const {
 }
 
 Temperature::LateralWrap Temperature::lateralWrapGeometry(size_t columnIndex) const {
+    if (_ringTopology) {
+        // A ring leg is wrapped by its own former (TemperatureRing.cpp), not by the leg plus the merged bobbin's wall.
+        for (const auto& leg : _ringTopology->legs) {
+            if (leg.columnIndex != columnIndex || !leg.former) continue;
+            const auto& former = leg.former.value();
+            return LateralWrap{leg.axisX, former.halfWidth, former.halfDepth, leg.axisX + leg.sign * leg.width / 2.0,
+                               former.wallThickness, former.shape};
+        }
+        throw std::logic_error("Temperature::lateralWrapGeometry: column " + std::to_string(columnIndex) + " is not a wound leg of the ring.");
+    }
     auto core = _magnetic.get_core();
     auto columns = core.get_processed_description()->get_columns();
     if (columnIndex >= columns.size()) {
@@ -1917,7 +1932,9 @@ void Temperature::createThermalResistances() {
         createInsulationLayerConnections();
         // ABT #1454: wound concentric windings reach bobbin/core through the real gap; runs after
         // the winding-internal paths so it only takes faces that have no conduction path yet.
-        if (!_isToroidal && !_isPlanar) {
+        if (_ringTopology) {
+            createRingCoilToLegConnections();
+        } else if (!_isToroidal && !_isPlanar) {
             createWindingToEnclosureConnections();
         }
         createTurnToSolidConnections();
@@ -2381,6 +2398,13 @@ void Temperature::createTurnToTurnConnections() {
     
     if (_isToroidal) {
         createToroidalTurnToTurnConnections(turnNodeIndices, minConductionDist);
+    } else if (_ringTopology) {
+        // D5.2: turn-to-turn links stay inside each coil; a ring's two coils meet only across the window.
+        std::map<size_t, std::vector<size_t>> turnsOfLeg;
+        for (size_t i : turnNodeIndices) turnsOfLeg[_nodes[i].woundColumnIndex.value()].push_back(i);
+        for (const auto& [column, legTurns] : turnsOfLeg) {
+            createConcentricTurnToTurnConnections(legTurns, minConductionDist);
+        }
     } else {
         createConcentricTurnToTurnConnections(turnNodeIndices, minConductionDist);
     }
@@ -3627,6 +3651,7 @@ double Temperature::inWindowFractionAtRadius(double radius) const {
 }
 
 double Temperature::inWindowFraction(const ThermalNetworkNode& node) const {
+    if (_ringTopology) return ringWindowShare(node, ThermalNodeFace::NONE);
     if (!isLateralWound(node)) {
         if (_isToroidal || _isPlanar) {
             return inWindowFraction();
@@ -4419,6 +4444,295 @@ void Temperature::createLateralAcrossWindowConnections(size_t ambientIdx) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// The ring's coil side (spec D5.3, D5.5, D5.6): here, not in TemperatureRing.cpp, because it needs this file's
+// winding-item helpers. Called only when resolveRing() has set _ringTopology.
+// ---------------------------------------------------------------------------------------------------------------
+
+namespace {
+// A winding item seen from its own leg: x0/x1 measured outward from the leg's axis (sign x (x - axisX)).
+std::vector<WindingItem> itemsOfLeg(const std::vector<WindingItem>& items, const std::vector<ThermalNetworkNode>& nodes,
+                                    const RingLeg& leg, bool inLegFrame) {
+    std::vector<WindingItem> legItems;
+    for (const auto& it : items) {
+        const auto& node = nodes[it.nodeIdx];
+        if (!node.woundColumnIndex || node.woundColumnIndex.value() != leg.columnIndex) continue;
+        if (!inLegFrame) {
+            legItems.push_back(it);
+            continue;
+        }
+        const double s0 = leg.sign > 0 ? it.x0 - leg.axisX : leg.axisX - it.x1;
+        const double s1 = leg.sign > 0 ? it.x1 - leg.axisX : leg.axisX - it.x0;
+        legItems.push_back({it.nodeIdx, s0, s1, it.y0, it.y1});
+    }
+    return legItems;
+}
+}  // namespace
+
+void Temperature::createRingCoilToLegConnections() {
+    // D5.3 (decision 4): each coil conducts to its own leg through the air under the items nearest the leg and the
+    // former's wall, which is the whole tube-to-leg path: the windings are varnished, so no air between former and leg.
+    const auto& ring = *_ringTopology;
+    const auto items = collectWindingItems(_nodes);
+    for (const auto& leg : ring.legs) {
+        if (!leg.former) continue;
+        const auto& former = leg.former.value();
+        const auto legItems = itemsOfLeg(items, _nodes, leg, true);
+        const auto shares = unshadowedShares(legItems, false, true);
+        const ThermalNodeFace legFace = leg.sign > 0 ? ThermalNodeFace::RADIAL_INNER : ThermalNodeFace::RADIAL_OUTER;
+        const size_t legIdx = legNodeIndex(leg.columnIndex);
+        for (size_t k = 0; k < legItems.size(); ++k) {
+            if (!(shares[k] > 0)) continue;
+            const size_t nodeIdx = legItems[k].nodeIdx;
+            const double gap = legItems[k].x0 - former.halfWidth;
+            if (gap < -kEnclosureGeometryTolerance) {
+                throw CoilException(ErrorCode::COIL_WINDING_ERROR,
+                                    doesNotFitMessage(nodeIdx, "the former on leg " + std::to_string(leg.columnIndex), -gap));
+            }
+            const double area = shares[k] * _nodes[nodeIdx].getQuadrant(legFace)->surfaceArea;
+            double resistance = faceToSurfaceResistance(nodeIdx, legFace, std::max(gap, 0.0), shares[k]);
+            if (former.wallThickness > 0) {
+                resistance += ThermalResistance::calculateConductionResistance(former.wallThickness, ring.plasticConductivity, area);
+            }
+            ThermalResistanceElement r;
+            r.nodeFromId = nodeIdx;
+            r.quadrantFrom = legFace;
+            r.nodeToId = legIdx;
+            r.quadrantTo = ThermalNodeFace::NONE;
+            r.type = HeatTransferType::CONDUCTION;
+            r.area = area;
+            r.length = std::max(gap, 0.0);
+            r.resistance = resistance;
+            _resistances.push_back(r);
+        }
+    }
+}
+
+void Temperature::createRingWindowConnections(size_t ambientIdx) {
+    // D5.5 and D5.6: what a coil's window-facing faces and its ends meet. Nothing in the window convects: a face
+    // exchanges heat with what stands across it by conduction through still air, and radiates to it; the window's
+    // open ends see the room.
+    const auto& ring = *_ringTopology;
+    const double kp = ring.plasticConductivity;
+    const double t0 = _config.ambientTemperature + kConvection_InitialDeltaT;
+
+    std::map<std::pair<size_t, ThermalNodeFace>, size_t> convectionOf;
+    std::map<std::pair<size_t, ThermalNodeFace>, double> faceEmissivity;   // from path 1's room radiation resistor
+    for (size_t k = 0; k < _resistances.size(); ++k) {
+        const auto& c = _resistances[k];
+        if (c.nodeToId != ambientIdx || c.nodeFromId >= _nodes.size()) continue;
+        const auto part = _nodes[c.nodeFromId].part;
+        if (part != ThermalNodePartType::TURN && part != ThermalNodePartType::INSULATION_LAYER) continue;
+        if (c.type == HeatTransferType::RADIATION) {
+            faceEmissivity[{c.nodeFromId, c.quadrantFrom}] = c.emissivity;
+            continue;
+        }
+        if ((c.type != HeatTransferType::NATURAL_CONVECTION && c.type != HeatTransferType::FORCED_CONVECTION) || c.area <= 0) continue;
+        if (convectionOf.count({c.nodeFromId, c.quadrantFrom})) {
+            throw std::runtime_error("Temperature::createRingWindowConnections: two convection resistors on " +
+                                     _nodes[c.nodeFromId].name + ".");
+        }
+        convectionOf[{c.nodeFromId, c.quadrantFrom}] = k;
+    }
+    auto exposedShare = [&](size_t nodeIdx, ThermalNodeFace face) {
+        auto it = convectionOf.find({nodeIdx, face});
+        if (it == convectionOf.end()) return 0.0;
+        return std::min(1.0, _resistances[it->second].area / _nodes[nodeIdx].getQuadrant(face)->surfaceArea);
+    };
+    auto emissivityOf = [&](size_t nodeIdx, ThermalNodeFace face) {
+        auto it = faceEmissivity.find({nodeIdx, face});
+        return it == faceEmissivity.end() ? _config.surfaceEmissivity : it->second;
+    };
+    auto checkGap = [&](double gap, size_t nodeIdx, const std::string& surface) {
+        if (gap < -kEnclosureGeometryTolerance) {
+            throw CoilException(ErrorCode::COIL_WINDING_ERROR, doesNotFitMessage(nodeIdx, surface, -gap));
+        }
+        return std::max(gap, 0.0);
+    };
+    std::map<std::pair<size_t, ThermalNodeFace>, double> conductingArea;
+    auto push = [&](size_t from, ThermalNodeFace fromFace, size_t to, HeatTransferType type, double area, double gap,
+                    double resistance, double emissivity) {
+        if (!(resistance > 0) || !std::isfinite(resistance)) {
+            throw std::runtime_error("Temperature::createRingWindowConnections: non-positive or non-finite resistance from " +
+                                     _nodes[from].name + " to " + _nodes[to].name + ".");
+        }
+        ThermalResistanceElement r;
+        r.nodeFromId = from;
+        r.quadrantFrom = fromFace;
+        r.nodeToId = to;
+        r.quadrantTo = ThermalNodeFace::NONE;
+        r.type = type;
+        r.area = area;
+        r.length = gap;
+        r.resistance = resistance;
+        r.emissivity = emissivity;
+        _resistances.push_back(r);
+    };
+    auto pushRadiation = [&](size_t from, ThermalNodeFace fromFace, size_t to, double area, double emissivity) {
+        if (!_config.includeRadiation || !(area > 0)) return;
+        const double h = ThermalResistance::calculateRadiationCoefficient(t0, _config.ambientTemperature, emissivity);
+        push(from, fromFace, to, HeatTransferType::RADIATION, area, 0.0, 1.0 / (h * area), emissivity);
+    };
+    // Two grey surfaces with view factor F between them.
+    auto exchangeEmissivity = [](double e1, double f, double e2) { return 1.0 / ((1.0 - e1) / e1 + 1.0 / f + (1.0 - e2) / e2); };
+
+    // --- D5.5: across the window, in runs of strips with the same fronts and the same far surface ---
+    const auto items = collectWindingItems(_nodes);
+    const auto nearItems = itemsOfLeg(items, _nodes, ring.legs[0], false);
+    const auto farItems = itemsOfLeg(items, _nodes, ring.legs[1], false);
+    std::vector<double> ys;
+    for (const auto* group : {&nearItems, &farItems}) {
+        for (const auto& it : *group) { ys.push_back(it.y0); ys.push_back(it.y1); }
+    }
+    std::sort(ys.begin(), ys.end());
+    // The surface a lone front faces: the other leg's former within its span, else that leg's window face.
+    auto surfaceAcross = [&](size_t rank, double y, bool& throughWall) {
+        const RingLeg& other = ring.legs[1 - rank];
+        throughWall = false;
+        if (other.former) {
+            const auto& former = other.former.value();
+            if (y > former.bottomY - former.flangeThickness && y < former.topY + former.flangeThickness) {
+                throughWall = true;
+                return other.axisX + other.sign * former.halfWidth;
+            }
+        }
+        return rank == 0 ? ring.farFaceX : ring.nearFaceX;
+    };
+    struct Run {
+        const WindingItem* front;   // the exposed front; the other front is absent or covered
+        size_t rank;                // 0: the near (lower-x) coil's front, facing leg 1; 1: the far coil's, facing leg 0
+        double surface;
+        bool throughWall;
+        double height;
+    };
+    std::vector<Run> runs;
+    bool isRunOpen = false;   // the previous strip extended the last run
+    for (size_t b = 0; b + 1 < ys.size(); ++b) {
+        const double ya = ys[b], yb = ys[b + 1];
+        if (yb - ya <= kEnclosureGeometryTolerance) continue;   // a repeated edge, not a strip
+        const bool continues = isRunOpen;
+        isRunOpen = false;
+        const double ym = (ya + yb) / 2.0;
+        const WindingItem* nearFront = nullptr;
+        const WindingItem* farFront = nullptr;
+        for (const auto& it : nearItems) {
+            if (it.y0 < ym && ym < it.y1 && (!nearFront || it.x1 > nearFront->x1)) nearFront = &it;
+        }
+        for (const auto& it : farItems) {
+            if (it.y0 < ym && ym < it.y1 && (!farFront || it.x0 < farFront->x0)) farFront = &it;
+        }
+        if (nearFront && farFront) {
+            // Both coils face each other here: a coil on each leg, which resolveRing refuses until the coil-to-coil
+            // link is written.
+            throw std::logic_error("Temperature::createRingWindowConnections: two coils face each other across the window.");
+        }
+        const WindingItem* front = nearFront ? nearFront : farFront;
+        if (!front) continue;
+        const size_t rank = nearFront ? 0 : 1;
+        const ThermalNodeFace face = rank == 0 ? ThermalNodeFace::RADIAL_OUTER : ThermalNodeFace::RADIAL_INNER;
+        if (!(exposedShare(front->nodeIdx, face) > 0)) continue;
+        bool throughWall = false;
+        const double surface = surfaceAcross(rank, ym, throughWall);
+        isRunOpen = true;
+        if (continues && runs.back().front == front && runs.back().surface == surface && runs.back().throughWall == throughWall) {
+            runs.back().height += yb - ya;
+        }
+        else {
+            runs.push_back({front, rank, surface, throughWall, yb - ya});
+        }
+    }
+    // How much of each front's face the runs cover, so a face never conducts more than it exposes.
+    std::map<std::pair<size_t, ThermalNodeFace>, double> covered;
+    auto faceOf = [](const Run& run) { return run.rank == 0 ? ThermalNodeFace::RADIAL_OUTER : ThermalNodeFace::RADIAL_INNER; };
+    for (const auto& run : runs) {
+        covered[{run.front->nodeIdx, faceOf(run)}] += run.height / _nodes[run.front->nodeIdx].dimensions.height;
+    }
+    for (const auto& run : runs) {
+        const size_t nodeIdx = run.front->nodeIdx;
+        const ThermalNodeFace face = faceOf(run);
+        const auto& node = _nodes[nodeIdx];
+        const double cover = covered.at({nodeIdx, face});
+        const double exposed = exposedShare(nodeIdx, face);
+        const double share = ringWindowShare(node, face) * (run.height / node.dimensions.height) * std::min(1.0, exposed / cover);
+        if (!(share > 0)) continue;
+        const RingLeg& other = ring.legs[1 - run.rank];
+        const double gap = checkGap(run.rank == 0 ? run.surface - run.front->x1 : run.front->x0 - run.surface, nodeIdx,
+                                    "what faces it across the window (leg " + std::to_string(other.columnIndex) + ")");
+        const double faceArea = node.getQuadrant(face)->surfaceArea;
+        const double area = share * faceArea;
+        double resistance = faceToSurfaceResistance(nodeIdx, face, gap, share);
+        if (run.throughWall && other.former->wallThickness > 0) {
+            resistance += ThermalResistance::calculateConductionResistance(other.former->wallThickness, kp, area);
+        }
+        const size_t otherIdx = legNodeIndex(other.columnIndex);
+        push(nodeIdx, face, otherIdx, HeatTransferType::CONDUCTION, area, gap, resistance, 0.0);
+        conductingArea[{nodeIdx, face}] += area;
+        // The radiation half: to the leg or former face across, taken as the same rectangle at the run's gap (a lower
+        // bound), and to the room through the window's open ends over the rest of the run's area.
+        if (_config.includeRadiation && gap > 0) {
+            const double depth = ringWindowShare(node, face) * faceArea / node.dimensions.height;
+            const double f = alignedRectanglesViewFactor(depth, run.height, gap);
+            const double e = emissivityOf(nodeIdx, face);
+            pushRadiation(nodeIdx, face, otherIdx, area, exchangeEmissivity(e, f, _config.surfaceEmissivity));
+            pushRadiation(nodeIdx, face, ambientIdx, (1.0 - f) * area, e);
+        }
+    }
+
+    // --- D5.6: the coil ends, to the flanges or, on a bare tube, to the yokes ---
+    size_t topYokeIdx = _nodes.size(), bottomYokeIdx = _nodes.size();
+    for (size_t i = 0; i < _nodes.size(); ++i) {
+        if (_nodes[i].part == ThermalNodePartType::CORE_TOP_YOKE) topYokeIdx = i;
+        if (_nodes[i].part == ThermalNodePartType::CORE_BOTTOM_YOKE) bottomYokeIdx = i;
+    }
+    for (const auto& leg : ring.legs) {
+        if (!leg.former) continue;
+        const auto& former = leg.former.value();
+        const bool isFlanged = former.flangeThickness > 0;
+        const auto legItems = itemsOfLeg(items, _nodes, leg, false);
+        const auto topShares = unshadowedShares(legItems, true, false);
+        const auto bottomShares = unshadowedShares(legItems, true, true);
+        for (size_t k = 0; k < legItems.size(); ++k) {
+            const size_t nodeIdx = legItems[k].nodeIdx;
+            for (const bool isTop : {true, false}) {
+                const ThermalNodeFace face = isTop ? ThermalNodeFace::TANGENTIAL_LEFT : ThermalNodeFace::TANGENTIAL_RIGHT;
+                const double unshadowed = isTop ? topShares[k] : bottomShares[k];
+                const double exposed = exposedShare(nodeIdx, face);
+                if (!(unshadowed > 0) || !(exposed > 0)) continue;
+                const double share = ringWindowShare(_nodes[nodeIdx], face) * std::min(unshadowed, exposed);
+                if (!(share > 0)) continue;
+                const double surfaceY = isFlanged ? (isTop ? former.topY : former.bottomY)
+                                                  : (isTop ? ring.windowHeight / 2.0 : -ring.windowHeight / 2.0);
+                const double gap = checkGap(isTop ? surfaceY - legItems[k].y1 : legItems[k].y0 - surfaceY, nodeIdx,
+                                            isFlanged ? "the flange of its former" : "the yoke");
+                const double area = share * _nodes[nodeIdx].getQuadrant(face)->surfaceArea;
+                double resistance = faceToSurfaceResistance(nodeIdx, face, gap, share);
+                if (isFlanged) {
+                    resistance += ThermalResistance::calculateConductionResistance(former.flangeThickness, kp, area);
+                }
+                const size_t yokeIdx = isTop ? topYokeIdx : bottomYokeIdx;
+                push(nodeIdx, face, yokeIdx, HeatTransferType::CONDUCTION, area, gap, resistance, 0.0);
+                conductingArea[{nodeIdx, face}] += area;
+                if (!isFlanged) {
+                    // The yoke covers the end strip and runs past it: view factor 1. A flange hides the yoke.
+                    pushRadiation(nodeIdx, face, yokeIdx, area, exchangeEmissivity(emissivityOf(nodeIdx, face), 1.0, _config.surfaceEmissivity));
+                }
+            }
+        }
+    }
+
+    // The conducting share no longer convects; resistance scales with the remaining area (Alf's tail).
+    for (const auto& [key, area] : conductingArea) {
+        const size_t k = convectionOf.at(key);
+        const double remainingArea = _resistances[k].area - area;
+        if (remainingArea <= 0) {
+            throw std::runtime_error("Temperature::createRingWindowConnections: no convecting area left on " +
+                                     _nodes[key.first].name + ".");
+        }
+        _resistances[k].resistance *= _resistances[k].area / remainingArea;
+        _resistances[k].area = remainingArea;
+    }
+}
+
 void Temperature::createTurnToInsulationConnections() {
     // Find all insulation layer nodes
     std::vector<size_t> insulationNodeIndices;
@@ -4501,6 +4815,7 @@ void Temperature::createTurnToInsulationConnections() {
 
             for (size_t insulationIdx : insulationNodeIndices) {
                 const auto& insulationNode = _nodes[insulationIdx];
+                if (_ringTopology && insulationNode.woundColumnIndex != turnNode.woundColumnIndex) continue;   // D5.2
                 double insulationX = insulationNode.physicalCoordinates[0];
                 double insulationY = insulationNode.physicalCoordinates[1];
                 double insulationW = insulationNode.dimensions.width;
@@ -5470,7 +5785,8 @@ void Temperature::createConvectionConnections() {
 
                 // Split the turn's radiating area by what each share of the wrap faces.
                 double nodeWindowFacingFraction =
-                    (!_isToroidal && !_isPlanar) ? inWindowFraction(sourceNode) : windowFacingFraction;
+                    _ringTopology ? ringWindowShare(sourceNode, convectionResistor.quadrantFrom)
+                    : (!_isToroidal && !_isPlanar) ? inWindowFraction(sourceNode) : windowFacingFraction;
                 double coreFacingArea = convectionResistor.area * nodeWindowFacingFraction;
                 double roomFacingArea = convectionResistor.area - coreFacingArea;
                 // ABT #1735: a surface lining a cavity (a toroid's bore) reaches the room only
@@ -5479,7 +5795,7 @@ void Temperature::createConvectionConnections() {
                     roomFacingArea *= convectionResistor.roomViewFactor.value();
                 }
 
-                if (coreFacingArea > 0) {
+                if (coreFacingArea > 0 && !_ringTopology) {   // a ring's window share radiates through its window links
                     ThermalResistanceElement radiationResistor;
                     radiationResistor.nodeFromId = convectionResistor.nodeFromId;
                     radiationResistor.quadrantFrom = convectionResistor.quadrantFrom;
@@ -5566,9 +5882,13 @@ void Temperature::createConvectionConnections() {
     // ABT #1454: exposed winding faces that look at the core across the window conduct their
     // in-window share across the air gap (after radiation, which keeps the full exposed area).
     if (!_isToroidal && !_isPlanar && !_config.coreOnly) {
-        createWindingToCoreAcrossWindowConnections(ambientIdx);
-        if (_lateralPlacement) {
-            createLateralAcrossWindowConnections(ambientIdx);
+        if (_ringTopology) {
+            createRingWindowConnections(ambientIdx);
+        } else {
+            createWindingToCoreAcrossWindowConnections(ambientIdx);
+            if (_lateralPlacement) {
+                createLateralAcrossWindowConnections(ambientIdx);
+            }
         }
     }
 }
@@ -6935,7 +7255,15 @@ void Temperature::createConcentricConvectionConnections(size_t ambientIdx, doubl
             for (size_t i = 0; i < _nodes.size(); ++i) {
                 if (_nodes[i].part == ThermalNodePartType::TURN) turnNodeIndices.push_back(i);
             }
-            const auto visibleFacing = visibleFacingTurns(_nodes, turnNodeIndices);
+            const auto visibleFacing = [&] {
+                if (!_ringTopology) return visibleFacingTurns(_nodes, turnNodeIndices);
+                // D5.2: on a ring each leg's turns are searched alone; the two coils never face each other turn to turn.
+                std::map<size_t, std::vector<size_t>> turnsOfLeg;
+                for (size_t i : turnNodeIndices) turnsOfLeg[_nodes[i].woundColumnIndex.value()].push_back(i);
+                std::map<std::pair<size_t, ThermalNodeFace>, FaceCover> merged;
+                for (const auto& [column, legTurns] : turnsOfLeg) merged.merge(visibleFacingTurns(_nodes, legTurns));
+                return merged;
+            }();
             // The depth an axial slot (between two turns of a layer) runs before it reaches the room: from the turn's
             // inner edge to the outer surface of the winding over it, whether the layers above are aligned with it or
             // staggered (its share unshadowed by the next layer made a staggered layer's slots open and an aligned
@@ -7330,6 +7658,14 @@ const std::vector<Layer>& Temperature::insulationLayers() {
 }
 
 std::vector<Layer> Temperature::insulationLayersBetweenTurns(const Turn& firstTurn, const Turn& secondTurn) {
+    if (_ringTopology) {
+        // D5.2: only the first turn's own coil's tapes. A CONTIGUOUS window tests y only, so the other coil's tape at
+        // a height between two touching turns would drop their link.
+        static const std::vector<Layer> noTapes;
+        const auto tapes = _ringTopology->insulationLayersOfColumn.find(woundColumnOfSection(firstTurn.get_section(), "turn " + firstTurn.get_name()));
+        return StrayCapacitance::get_insulation_layers_between_two_turns_in_place(
+            firstTurn, secondTurn, _magnetic.get_mutable_coil(), tapes == _ringTopology->insulationLayersOfColumn.end() ? noTapes : tapes->second);
+    }
     const auto& layers = insulationLayers();
     return StrayCapacitance::get_insulation_layers_between_two_turns_in_place(firstTurn, secondTurn, _magnetic.get_mutable_coil(), layers);
 }

@@ -14,7 +14,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numbers>
+#include <set>
 #include <string>
 #include <variant>
 
@@ -91,7 +93,192 @@ std::string millimetres(double metres) {
     return std::to_string(metres * 1000.0) + " mm";
 }
 
+// What the coil says about a ring, read before any node is built (spec D2, guards R1-R6, R8, R9).
+struct RingCoilReading {
+    std::map<std::string, size_t> columnOfSection;   // section name -> column it is wound on
+    std::map<size_t, size_t> windowOfLeg;            // wound column -> its merged bobbin window
+    std::optional<size_t> sectionlessColumn;
+};
+
+RingCoilReading readRingCoil(const Magnetic& magnetic, const RingTopology& ring, const std::string& who) {
+    const auto& coil = magnetic.get_coil();
+    auto core = magnetic.get_core();
+    auto refuse = [&](const std::string& what) {
+        return InvalidInputException(ErrorCode::INVALID_COIL_CONFIGURATION, who + what);
+    };
+    auto bobbinVariant = coil.get_bobbin();
+    if (!std::holds_alternative<Bobbin>(bobbinVariant) || !std::get<Bobbin>(bobbinVariant).get_processed_description()) {
+        throw refuse("the bobbin is not resolved or not processed");
+    }
+    if (!coil.get_sections_description() || !coil.get_layers_description()) {
+        throw refuse("the coil has no sections or no layers description");
+    }
+    const auto windows = std::get<Bobbin>(bobbinVariant).get_processed_description()->get_winding_windows();
+    const size_t coreWindows = core.get_processed_description()->get_winding_windows().size();
+    auto legOf = [&](size_t column) -> const RingLeg& {
+        return ring.legs[0].columnIndex == column ? ring.legs[0] : ring.legs[1];
+    };
+
+    RingCoilReading reading;
+    for (const auto& section : coil.get_sections_description().value()) {
+        const std::string& name = section.get_name();
+        const size_t windowIndex = coil.resolve_section_winding_window_index(section);
+        if (windowIndex >= windows.size()) {
+            throw refuse("section " + name + " names bobbin window " + std::to_string(windowIndex) + " of " +
+                         std::to_string(windows.size()));
+        }
+        const auto edge = windows[windowIndex].get_column();
+        const size_t column = edge ? static_cast<size_t>(edge.value()) : core.get_main_column_index();
+        if (column >= 2) {
+            throw refuse("bobbin window " + std::to_string(windowIndex) + " names column " + std::to_string(column) +
+                         " of a core with two");
+        }
+        auto known = reading.columnOfSection.find(name);
+        if (known != reading.columnOfSection.end() && known->second != column) {
+            throw refuse("section " + name + " is named on both legs");   // R8
+        }
+        reading.columnOfSection[name] = column;
+        // R6: a bobbin with a window for each of the core's windows puts window k on column k. (A one-window
+        // bobbin names its column on the window itself.)
+        if (coreWindows > 1 && windows.size() == coreWindows && windowIndex != column) {
+            throw refuse("section " + name + " sits in core window " + std::to_string(windowIndex) + " but is wound on column " +
+                         std::to_string(column));
+        }
+        const RingLeg& leg = legOf(column);
+        const auto& window = windows[windowIndex];
+        if (!window.get_coordinates() || !window.get_width() || !window.get_height()) {
+            throw refuse("bobbin window " + std::to_string(windowIndex) + " has no coordinates, width or height");   // R5
+        }
+        const double sectionX = section.get_coordinates()[0];
+        if (!(leg.sign * (sectionX - leg.axisX) > 0)) {
+            throw refuse("section " + name + " is drawn on the far side of its leg");   // R2
+        }
+        if (std::abs(sectionX - window.get_coordinates().value()[0]) > window.get_width().value() / 2.0 + 1e-9) {
+            throw refuse("section " + name + " lies outside the bobbin window it names");   // R3
+        }
+        if (section.get_type() != ElectricalType::CONDUCTION) continue;
+        auto wound = reading.windowOfLeg.find(column);
+        if (wound != reading.windowOfLeg.end() && wound->second != windowIndex) {
+            throw NotImplementedException(who + "a leg wound from two bobbin windows (chambers)");   // R4
+        }
+        if (window.get_sections_orientation() != windows[0].get_sections_orientation() || window.get_shape() != windows[0].get_shape()) {
+            throw NotImplementedException(who + "bobbin windows of different orientation or shape");   // R9
+        }
+        reading.windowOfLeg[column] = windowIndex;
+    }
+    if (reading.windowOfLeg.empty()) {
+        throw refuse("no conduction section is wound on either leg");
+    }
+    // A turn or layer that names no section is on the column of the bobbin's one window (C32); with more windows the
+    // column is unknown.
+    if (windows.size() == 1) {
+        const auto edge = windows[0].get_column();
+        reading.sectionlessColumn = edge ? static_cast<size_t>(edge.value()) : core.get_main_column_index();
+    }
+    auto checkNamed = [&](const std::optional<std::string>& section, const std::string& what) {
+        if (section ? reading.columnOfSection.count(section.value()) == 0 : !reading.sectionlessColumn) {
+            throw refuse(what + (section ? " names section " + section.value() + ", which the coil does not describe"
+                                         : " names no section, and the bobbin has more than one window"));
+        }
+    };
+    if (coil.get_turns_description()) {
+        for (const auto& turn : coil.get_turns_description().value()) checkNamed(turn.get_section(), "turn " + turn.get_name());
+    }
+    for (const auto& layer : coil.get_layers_description().value()) checkNamed(layer.get_section(), "layer " + layer.get_name());
+    return reading;
+}
+
+// The record a wound leg's former comes from: with a bobbin list, the element owning the leg's merged window; else the
+// scalar bobbin. Returns the record and that window's index in it.
+std::pair<Bobbin, size_t> formerRecord(const Coil& coil, size_t mergedWindow, RingFormer::Source& source) {
+    const auto& list = coil.get_per_column_bobbins();
+    if (!list || list->empty()) {
+        source = RingFormer::Source::SCALAR_RECORD;
+        return {std::get<Bobbin>(coil.get_bobbin()), mergedWindow};
+    }
+    size_t start = 0;
+    for (const auto& element : list.value()) {
+        Bobbin record = std::holds_alternative<Bobbin>(element) ? std::get<Bobbin>(element)
+                                                                : find_bobbin_by_name(std::get<std::string>(element));
+        const size_t count = record.get_processed_description()->get_winding_windows().size();
+        if (mergedWindow < start + count) {
+            source = RingFormer::Source::OWN_RECORD;
+            return {record, mergedWindow - start};
+        }
+        start += count;
+    }
+    throw InvalidInputException(ErrorCode::INVALID_COIL_CONFIGURATION,
+        "Temperature: no element of the bobbin list owns merged window " + std::to_string(mergedWindow));
+}
+
+// The bobbin material's name by getBobbinThermalConductivity's rule: the record's own, else the default.
+std::string formerMaterialName(const Bobbin& record) {
+    auto description = record.get_functional_description();
+    if (description && description->get_material()) {
+        const auto material = description->get_material().value();
+        return std::holds_alternative<std::string>(material) ? std::get<std::string>(material)
+                                                             : std::get<MAS::InsulationMaterial>(material).get_name();
+    }
+    return Defaults().defaultBobbinMaterial;
+}
+
+// Spec D2, C8: the former of a wound leg. The record describes it when its window for the leg starts at its column
+// surface, measured from this leg's axis; else the winder's own frame for a leg that is not the main one: the leg plus
+// the record's column wall.
+RingFormer ringFormer(const Coil& coil, const RingLeg& leg, size_t mergedWindow, const std::string& who) {
+    RingFormer former;
+    auto [record, localWindow] = formerRecord(coil, mergedWindow, former.source);
+    const auto processed = record.get_processed_description().value();
+    const auto window = processed.get_winding_windows()[localWindow];
+    const double columnWidth = processed.get_column_width().value_or(processed.get_column_depth());
+    const double t = processed.get_column_thickness();
+    if (window.get_coordinates() && window.get_width() &&
+        std::abs(std::abs(window.get_coordinates().value()[0] - leg.axisX) - window.get_width().value() / 2.0 - columnWidth) <= 1e-6) {
+        former.shape = processed.get_column_shape();
+        former.halfWidth = columnWidth;
+        former.halfDepth = processed.get_column_depth();
+    }
+    else {
+        OM_DEBUG_M("Temperature", "Two-leg core: the bobbin record does not describe the former of leg " + std::to_string(leg.columnIndex) +
+                   "; it is taken as the leg plus the record's column wall");
+        former.source = RingFormer::Source::LEG_PLUS_WALL;
+        former.shape = leg.shape;
+        former.halfWidth = leg.width / 2.0 + t;
+        former.halfDepth = leg.depth / 2.0 + t;
+    }
+    former.wallThickness = t;
+    former.flangeThickness = processed.get_wall_thickness();
+    if (former.shape == ColumnShape::OBLONG) {
+        throw NotImplementedException(who + "an oblong former on a two-leg core");   // R11
+    }
+    // R7: the bore must clear the leg; a round bore around a rectangular leg must clear its corners.
+    const double boreX = former.halfWidth - former.wallThickness, boreZ = former.halfDepth - former.wallThickness;
+    const bool isTight = former.shape == ColumnShape::ROUND && leg.shape != ColumnShape::ROUND
+                             ? boreX < std::hypot(leg.width / 2.0, leg.depth / 2.0) - 1e-7
+                             : boreX < leg.width / 2.0 - 1e-7 || boreZ < leg.depth / 2.0 - 1e-7;
+    if (isTight) {
+        throw InvalidInputException(ErrorCode::INVALID_BOBBIN_DATA,
+            who + "the former of leg " + std::to_string(leg.columnIndex) + " has a bore smaller than its leg");
+    }
+    const double clearanceX = boreX - leg.width / 2.0, clearanceZ = boreZ - leg.depth / 2.0;
+    if (clearanceX > 1e-4 || clearanceZ > 1e-4) {
+        OM_DEBUG_M("Temperature", "Two-leg core: the former of leg " + std::to_string(leg.columnIndex) + " clears its leg by " +
+                   millimetres(clearanceX) + " on the x faces and " + millimetres(clearanceZ) +
+                   " on the z faces; the clearance is charged nothing (the varnish fills it)");
+    }
+    return former;
+}
+
 }  // namespace
+
+double alignedRectanglesViewFactor(double width, double height, double gap) {
+    // Two aligned parallel rectangles, width x height, `gap` apart (Incropera, Table 13.2).
+    const double x = width / gap, y = height / gap;
+    const double x2 = 1.0 + x * x, y2 = 1.0 + y * y;
+    return 2.0 / (std::numbers::pi * x * y) *
+           (std::log(std::sqrt(x2 * y2 / (x2 + y2 - 1.0))) + x * std::sqrt(y2) * std::atan(x / std::sqrt(y2)) +
+            y * std::sqrt(x2) * std::atan(y / std::sqrt(x2)) - x * std::atan(x) - y * std::atan(y));
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The ring description (spec D1.2, D2)
@@ -177,8 +364,53 @@ void Temperature::resolveRing() {
     }
     ring.topYokeY = (ring.windowHeight + ring.topYoke) / 2.0;
     ring.bottomYokeY = -(ring.windowHeight + ring.bottomYoke) / 2.0;
-    ring.coilRead = false;
+    ring.coilRead = !_config.coreOnly;
+    if (!ring.coilRead) {
+        _ringTopology = std::make_shared<const RingTopology>(ring);
+        return;
+    }
 
+    // The coil: which leg each section is wound on, and the former of each wound leg.
+    const std::string who = "Temperature (magnetic '" + _magnetic.get_reference() + "'): ";
+    const auto reading = readRingCoil(_magnetic, ring, who);
+    if (reading.windowOfLeg.size() == 2) {
+        // A coil on each leg is the next step of the ring work; until then it is refused as it always was.
+        resolveLateralPlacement();
+    }
+    const auto& coil = _magnetic.get_coil();
+    std::set<std::string> formerMaterials;
+    for (auto& leg : ring.legs) {
+        auto wound = reading.windowOfLeg.find(leg.columnIndex);
+        if (wound == reading.windowOfLeg.end()) continue;
+        leg.bobbinWindow = wound->second;
+        RingFormer former = ringFormer(coil, leg, wound->second, who);
+        const auto window = std::get<Bobbin>(coil.get_bobbin()).get_processed_description()->get_winding_windows()[wound->second];
+        former.bottomY = window.get_coordinates().value()[1] - window.get_height().value() / 2.0;
+        former.topY = window.get_coordinates().value()[1] + window.get_height().value() / 2.0;
+        leg.former = former;
+        RingFormer::Source source;
+        formerMaterials.insert(formerMaterialName(formerRecord(coil, wound->second, source).first));
+    }
+    if (formerMaterials.size() > 1) {
+        throw NotImplementedException(who + "two formers of different plastics on one two-leg core");   // R10
+    }
+    ring.plasticConductivity = getBobbinThermalConductivity();
+    ring.sectionlessColumn = reading.sectionlessColumn;
+    for (const auto& layer : coil.get_layers_description_insulation()) {
+        const auto section = layer.get_section();
+        const size_t column = section ? reading.columnOfSection.at(section.value()) : reading.sectionlessColumn.value();
+        ring.insulationLayersOfColumn[column].push_back(layer);
+    }
+
+    // Alf's tagging (ABT #1735) then works unedited: neither leg is the main column, so every coil node is "lateral
+    // wound", and the higher-x leg is the plus leg, whose coil lies at x < its axis.
+    LateralPlacement placement;
+    placement.mainColumnIndex = kNoMainColumn;
+    placement.plusLegIndex = ring.legs[1].columnIndex;
+    placement.minusLegIndex = ring.legs[0].columnIndex;
+    placement.bobbinWindowOfWoundLeg = reading.windowOfLeg;
+    placement.columnOfSection = reading.columnOfSection;
+    _lateralPlacement = placement;
     _ringTopology = std::make_shared<const RingTopology>(ring);
 }
 

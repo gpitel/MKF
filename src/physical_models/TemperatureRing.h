@@ -24,6 +24,9 @@ inline constexpr size_t kNoMainColumn = std::numeric_limits<size_t>::max();   //
 // or small EPX core also has two columns, one behind the other, and stays on the concentric network.
 bool isTwoLegRingFamily(MAS::CoreShapeFamily family);
 
+// The view factor between two aligned parallel rectangles, width x height, `gap` apart (Incropera, Table 13.2).
+double alignedRectanglesViewFactor(double width, double height, double gap);
+
 struct RingFormer {                         // what ONE leg's coil is wound on
     enum class Source { OWN_RECORD, SCALAR_RECORD, LEG_PLUS_WALL };
     Source source = Source::LEG_PLUS_WALL;
