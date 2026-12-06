@@ -140,7 +140,7 @@ RingCoilReading readRingCoil(const Magnetic& magnetic, const RingTopology& ring,
         reading.columnOfSection[name] = column;
         // R6: with a window per leg on the core, a bobbin that also lists one window per core window must put each
         // section on its core window's column. A one-window record names its leg on its own window (`column`), and
-        // its window 0 need not be the core's window 0: a lone record on leg 1 is still window 0.
+        // its window 0 need not be the core's window 0: a lone record on leg 1 is still window 0 (ruled 2026-12-06).
         if (coreWindows > 1 && windows.size() == coreWindows && core.get_winding_window_column_index(windowIndex) != column) {
             throw refuse("section " + name + " sits in core window " + std::to_string(windowIndex) + " but is wound on column " +
                          std::to_string(column));
@@ -221,6 +221,35 @@ std::string formerMaterialName(const Bobbin& record) {
                                                              : std::get<MAS::InsulationMaterial>(material).get_name();
     }
     return Defaults().defaultBobbinMaterial;
+}
+
+// The conductivity of a former's plastic, by getBobbinThermalConductivity's rule applied to the former's own record.
+// That member reads the merged bobbin, which a bobbin list builds from its element 0: a lone coil on leg 1 then took
+// element 0's plastic for its wall and its frozen film, a silent wrong answer when the two elements differ.
+double formerConductivity(const Bobbin& record) {
+    auto description = record.get_functional_description();
+    std::optional<InsulationMaterial> material;
+    if (description && description->get_material()) {
+        const auto named = description->get_material().value();
+        if (std::holds_alternative<MAS::InsulationMaterial>(named)) {
+            material = InsulationMaterial(std::get<MAS::InsulationMaterial>(named));
+        }
+        else {
+            try {
+                material = find_insulation_material_by_name(std::get<std::string>(named));
+            }
+            catch (const InvalidInputException&) {
+                throw MaterialException(ErrorCode::MATERIAL_NOT_FOUND,
+                    "Bobbin material '" + std::get<std::string>(named) + "' has no record in the MAS insulation materials: its "
+                    "thermal conductivity can be neither read nor estimated from its polymer class. Add the material to MAS "
+                    "or name one it has.");
+            }
+        }
+    }
+    if (!material) {
+        material = find_insulation_material_by_name(Defaults().defaultBobbinMaterial);
+    }
+    return resolve_bobbin_material_thermal_conductivity(material.value()).value;
 }
 
 // Spec D2, C8: the former of a wound leg. The record describes it when its window for the leg starts at its column
@@ -386,7 +415,9 @@ void Temperature::resolveRing() {
         former.topY = window.get_coordinates().value()[1] + window.get_height().value() / 2.0;
         leg.former = former;
         RingFormer::Source source;
-        formerMaterials.insert(formerMaterialName(formerRecord(coil, wound->second, source).first));
+        const auto record = formerRecord(coil, wound->second, source).first;
+        formerMaterials.insert(formerMaterialName(record));
+        ring.plasticConductivity = formerConductivity(record);   // R10 below: every wound former names this plastic
     }
     if (formerMaterials.size() > 1) {
         throw NotImplementedException(who + "two formers of different plastics on one two-leg core");   // R10
@@ -396,7 +427,6 @@ void Temperature::resolveRing() {
         // the guards, so a two-coil input that breaks one of them hears which.
         resolveLateralPlacement();
     }
-    ring.plasticConductivity = getBobbinThermalConductivity();
     ring.sectionlessColumn = reading.sectionlessColumn;
     for (const auto& layer : coil.get_layers_description_insulation()) {
         const auto section = layer.get_section();

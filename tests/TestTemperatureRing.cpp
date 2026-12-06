@@ -11,6 +11,7 @@
 // them, so a three-leg core whose network moves by a last bit is caught.
 
 #include "physical_models/Temperature.h"
+#include "physical_models/TemperatureRing.h"
 #include "constructive_models/Bobbin.h"
 #include "constructive_models/Magnetic.h"
 #include "advisers/MagneticFilter.h"
@@ -1893,9 +1894,27 @@ FormerExpected formerExpected(const OpenMagnetics::Magnetic& magnetic, const Rin
 }
 
 // D5.8: the frozen film of a former's wall, at the solver's first guess.
+// The air speed MAS cooling states, as its magnitude (spec D5.8: the velocity's magnitude); nullopt in still air.
+std::optional<double> forcedAirSpeed(const TemperatureConfig& config) {
+    if (!config.masCooling || !config.masCooling->get_velocity()) return std::nullopt;
+    double sum = 0;
+    for (double component : config.masCooling->get_velocity().value()) sum += component * component;
+    return std::sqrt(sum);
+}
+
+// The convection film of a surface at `t` (spec D5.8): natural at the core height, mixed with forced air by
+// h = (h_natural^3 + h_forced^3)^(1/3) when MAS cooling states a velocity.
+double filmExpected(double t, const RingCoreExpected& e, const TemperatureConfig& config) {
+    const double natural = ThermalResistance::calculateNaturalConvectionCoefficient(t, config.ambientTemperature, e.coreHeight, SurfaceOrientation::VERTICAL);
+    const auto speed = forcedAirSpeed(config);
+    if (!speed) return natural;
+    const double forced = ThermalResistance::calculateForcedConvectionCoefficient(speed.value(), e.coreHeight, t);
+    return std::cbrt(natural * natural * natural + forced * forced * forced);
+}
+
 double frozenFilmExpected(const RingCoreExpected& e, const FormerExpected& f, const TemperatureConfig& config) {
     const double t0 = config.ambientTemperature + ThermalDefaults::kConvection_InitialDeltaT;
-    double h0 = ThermalResistance::calculateNaturalConvectionCoefficient(t0, config.ambientTemperature, e.coreHeight, SurfaceOrientation::VERTICAL);
+    double h0 = filmExpected(t0, e, config);
     if (config.includeRadiation) {
         h0 += ThermalResistance::calculateRadiationCoefficient(t0, config.ambientTemperature, config.surfaceEmissivity);
     }
@@ -1914,6 +1933,9 @@ RingSolved checkWoundRingCore(const std::string& id, size_t woundLeg, const Temp
     const auto e = ringCoreExpected(core);
     auto solved = ringSolve(magnetic, 2.0, 0.01, base);
     const auto& nodes = solved.nodes;
+    // T2a: the power the network holds is the config's, core plus every turn's.
+    const double configured = 2.0 + 0.01 * static_cast<double>(magnetic.get_coil().get_turns_description()->size());
+    CHECK_THAT(solved.injected, WithinRel(configured, 1e-9));
     const size_t first = e.column[0] == 0 ? 0 : 1;
     CHECK(nodes[0].name == "Core_Column_" + std::to_string(e.column[first]));
     CHECK(nodes[1].name == "Core_Top_Yoke");
@@ -1977,9 +1999,8 @@ RingSolved checkWoundRingCore(const std::string& id, size_t woundLeg, const Temp
     const size_t ambientIdx = nodes.size() - 1;
     for (const auto& r : solved.resistances) {
         if (!isCoreNode(nodes[r.nodeFromId]) || r.nodeToId != ambientIdx || !isConvection(r)) continue;
-        const double h = ThermalResistance::calculateNaturalConvectionCoefficient(nodes[r.nodeFromId].temperature, base.ambientTemperature,
-                                                                                  e.coreHeight, SurfaceOrientation::VERTICAL);
-        CHECK_THAT(r.resistance * r.area, WithinRel(1.0 / h, 1e-9));
+        CHECK(r.type == (forcedAirSpeed(base) ? HeatTransferType::FORCED_CONVECTION : HeatTransferType::NATURAL_CONVECTION));
+        CHECK_THAT(r.resistance * r.area, WithinRel(1.0 / filmExpected(nodes[r.nodeFromId].temperature, e, base), 1e-9));
         for (size_t leg = 0; leg < 2; ++leg) {
             if (r.nodeFromId == legIdx[leg]) foundLegAreas[leg].push_back(r.area);
         }
@@ -2707,5 +2728,169 @@ TEST_CASE("Ring: guards", "[temperature][ring-network]") {
         CHECK_THAT(refusal<OpenMagnetics::CoilException>(assemble(core, coil), ErrorCode::COIL_WINDING_ERROR),
                    Catch::Matchers::ContainsSubstring("mm into the yoke"));
     }
+    settings.reset();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fix round 1: the former's own plastic, forced air, and the window's radiation in closed form
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("Ring: a lone coil on leg 1 takes its own former's plastic", "[temperature][ring-network]") {
+    // R10 and kp: F-UI-B's coil on a two-record list whose element 0 (leg 0, no winding) names PBT and element 1 names
+    // nothing (PET). The merged bobbin carries element 0, so kp read from it would be PBT's: the wall and the frozen
+    // film must use leg 1's own PET, so the network equals the one where element 0 names nothing too.
+    auto& settings = Settings::GetInstance();
+    auto onList = [&](const std::optional<std::string>& firstMaterial) {
+        settings.reset();
+        auto b = ringFixture("F-UI-B");
+        const auto core = b.get_core();
+        json quick = uiQuickBobbin(core);
+        json firstRecord = bobbinWithOneWindow(quick, 0);
+        json secondRecord = mirroredBobbin(firstRecord, sumOfLegAxes(core), secondLegColumn(quick));
+        if (firstMaterial) {
+            firstRecord["functionalDescription"] = {{"dimensions", json::object()}, {"family", "u"}, {"shape", "custom"},
+                                                    {"type", "custom"}, {"material", firstMaterial.value()}};
+        }
+        json coil = toJson(b.get_coil());
+        coil["bobbin"] = json::array({firstRecord, secondRecord});
+        return ringSolve(assemble(core, coil), 2.0, 0.01);
+    };
+    auto pbt = onList("PBT");
+    auto none = onList(std::nullopt);
+    REQUIRE(pbt.nodes.size() == none.nodes.size());
+    for (size_t i = 0; i < pbt.nodes.size(); ++i) {
+        INFO(pbt.nodes[i].name);
+        CHECK_THAT(pbt.nodes[i].temperature, WithinRel(none.nodes[i].temperature, 1e-9));
+    }
+    for (const auto& node : pbt.nodes) {
+        if (isCoilNode(node)) CHECK(node.woundColumnIndex.value() == 1);
+    }
+    settings.reset();
+}
+
+TEST_CASE("Ring: one coil in forced air", "[temperature][ring-network]") {
+    // T2e under forced air given as MAS cooling (C58): the wound leg's bands with f worked from the velocity's
+    // magnitude and the mixed law, every exterior film the mixed one at the solved temperature.
+    auto& settings = Settings::GetInstance();
+    for (const auto& [id, leg] : std::vector<std::pair<std::string, size_t>>{{"F-UI-A", 0}, {"F-UI-B", 1}, {"F-U1", 0}, {"F-UR", 0}}) {
+        settings.reset();
+        TemperatureConfig base;
+        MAS::Cooling cooling;
+        cooling.set_velocity(std::vector<double>{1.2, 0.0, 1.6});   // 2 m/s
+        base.masCooling = cooling;
+        checkWoundRingCore(id, leg, base);
+    }
+    settings.reset();
+}
+
+TEST_CASE("Ring: aligned rectangles view factor", "[temperature][ring-network]") {
+    // Incropera, Table 13.2 / Fig. 13.4: two aligned 1 x 1 squares 1 apart see each other with F = 0.1998; the factor
+    // falls to 0 as the gap grows and rises toward 1 as it closes.
+    CHECK_THAT(alignedRectanglesViewFactor(1.0, 1.0, 1.0), WithinRel(0.1998, 5e-4));
+    CHECK(alignedRectanglesViewFactor(1.0, 1.0, 100.0) < 1e-4);
+    CHECK(alignedRectanglesViewFactor(1.0, 1.0, 1e-3) > 0.99);
+    CHECK_THAT(alignedRectanglesViewFactor(2.0, 0.5, 1.0), WithinRel(alignedRectanglesViewFactor(0.5, 2.0, 1.0), 1e-12));
+}
+
+TEST_CASE("Ring: window radiation in closed form", "[temperature][ring-network]") {
+    // D5.5, C55: each single-front run radiates to the bare leg across the window with the two-surface exchange
+    // emissivity of the aligned-rectangle F (depth s x A / h by the run's height at the run's gap), over the run's
+    // conducted area, and to the room through the window's open ends with the face's own emissivity over (1 - F) of
+    // it. After the solve each resistor is 1 / (h_rad(T_from, T_to, emissivity) x area).
+    auto& settings = Settings::GetInstance();
+    settings.reset();
+    auto magnetic = ringFixture("F-UI-A");
+    const auto e = ringCoreExpected(magnetic.get_core());
+    const auto f = formerExpected(magnetic, e, 0);
+    const TemperatureConfig base;
+    auto s = ringSolve(magnetic, 2.0, 0.01, base);
+    const size_t farLeg = nodeNamed(s.nodes, "Core_Column_" + std::to_string(e.column[1]));
+    const size_t ambientIdx = s.nodes.size() - 1;
+    const double farFaceX = e.axisX[1] - e.width[1] / 2.0;
+    static const OpenMagnetics::Constants constants;
+    auto hRad = [&](double t1, double t2, double emissivity) {
+        const double a = t1 + constants.kelvinOffset, b = t2 + constants.kelvinOffset;
+        return emissivity * constants.stefanBoltzmannConstant * (a * a + b * b) * (a + b);
+    };
+    auto viewFactor = [](double width, double height, double gap) {   // Incropera, Table 13.2
+        const double x = width / gap, y = height / gap, x2 = 1.0 + x * x, y2 = 1.0 + y * y;
+        return 2.0 / (std::numbers::pi * x * y) *
+               (std::log(std::sqrt(x2 * y2 / (x2 + y2 - 1.0))) + x * std::sqrt(y2) * std::atan(x / std::sqrt(y2)) +
+                y * std::sqrt(x2) * std::atan(y / std::sqrt(x2)) - x * std::atan(x) - y * std::atan(y));
+    };
+    // The winding is enamelled: its faces take the default emissivity (ABT #838), as the far leg does.
+    auto wire = magnetic.get_mutable_coil().resolve_wire(0);
+    REQUIRE(wire.resolve_coating());
+    REQUIRE(wire.resolve_coating()->get_type().value() != InsulationWireCoatingType::BARE);
+    const double e1 = base.surfaceEmissivity, e2 = base.surfaceEmissivity;
+
+    const auto items = coilItems(s.nodes);
+    std::vector<double> ys;
+    for (const auto& it : items) { ys.push_back(it.y0); ys.push_back(it.y1); }
+    std::sort(ys.begin(), ys.end());
+    std::map<size_t, std::vector<double>> runsOf;
+    size_t lastFront = items.size();
+    for (size_t b = 0; b + 1 < ys.size(); ++b) {
+        if (ys[b + 1] - ys[b] <= 1e-7) continue;
+        const double ym = (ys[b] + ys[b + 1]) / 2.0;
+        size_t front = items.size();
+        for (size_t k = 0; k < items.size(); ++k) {
+            if (items[k].y0 < ym && ym < items[k].y1 && (front == items.size() || items[k].x1 > items[front].x1)) front = k;
+        }
+        if (front == items.size()) { lastFront = items.size(); continue; }
+        if (front == lastFront) runsOf[front].back() += ys[b + 1] - ys[b];
+        else runsOf[front].push_back(ys[b + 1] - ys[b]);
+        lastFront = front;
+    }
+    size_t checkedAcross = 0, checkedOpen = 0;
+    for (const auto& [k, runs] : runsOf) {
+        const size_t nodeIdx = items[k].nodeIdx;
+        const auto& node = s.nodes[nodeIdx];
+        const double faceArea = node.dimensions.height * wrapAt(node.physicalCoordinates[0] - e.axisX[0] + node.dimensions.width / 2.0, f, false);
+        const double exposed = exposureOf(s, nodeIdx, ThermalNodeFace::RADIAL_OUTER, faceArea);
+        if (!(exposed > 0)) continue;
+        double cover = 0;
+        for (double h : runs) cover += h / node.dimensions.height;
+        const double depth = std::min(2.0 * f.halfDepth, e.coreDepth);
+        const double gap = farFaceX - items[k].x1;
+        REQUIRE(gap > 0);
+        std::vector<std::pair<double, double>> across, open;   // expected (area, emissivity)
+        for (double h : runs) {
+            const double area = depth * h * std::min(1.0, exposed / cover);
+            const double F = viewFactor(depth, h, gap);
+            across.push_back({area, 1.0 / ((1.0 - e1) / e1 + 1.0 / F + (1.0 - e2) / e2)});
+            open.push_back({(1.0 - F) * area, e1});
+        }
+        std::vector<const ThermalResistanceElement*> foundAcross, foundAmbient;
+        for (const auto& r : s.resistances) {
+            if (r.type != HeatTransferType::RADIATION || r.nodeFromId != nodeIdx || r.quadrantFrom != ThermalNodeFace::RADIAL_OUTER) continue;
+            if (r.nodeToId == farLeg) foundAcross.push_back(&r);
+            if (r.nodeToId == ambientIdx) foundAmbient.push_back(&r);
+        }
+        REQUIRE(foundAcross.size() == across.size());
+        auto byArea = [](const auto& a, const auto& b) { return a.first < b.first; };
+        std::sort(across.begin(), across.end(), byArea);
+        std::sort(foundAcross.begin(), foundAcross.end(), [](auto a, auto b) { return a->area < b->area; });
+        for (size_t i = 0; i < across.size(); ++i) {
+            CHECK_THAT(foundAcross[i]->area, WithinRel(across[i].first, 1e-9));
+            CHECK_THAT(foundAcross[i]->emissivity, WithinRel(across[i].second, 1e-9));
+            CHECK_THAT(foundAcross[i]->resistance * foundAcross[i]->area,
+                       WithinRel(1.0 / hRad(node.temperature, s.nodes[farLeg].temperature, across[i].second), 1e-9));
+            ++checkedAcross;
+        }
+        // The open ends: one resistor per run among the face's radiation to the room (path 1's room share is another).
+        for (const auto& [area, emissivity] : open) {
+            const ThermalResistanceElement* match = nullptr;
+            for (const auto* r : foundAmbient) {
+                if (std::abs(r->area - area) <= 1e-9 * area) match = r;
+            }
+            REQUIRE(match != nullptr);
+            CHECK_THAT(match->emissivity, WithinRel(emissivity, 1e-12));
+            CHECK_THAT(match->resistance * match->area, WithinRel(1.0 / hRad(node.temperature, base.ambientTemperature, emissivity), 1e-9));
+            ++checkedOpen;
+        }
+    }
+    CHECK(checkedAcross > 0);
+    CHECK(checkedOpen == checkedAcross);
     settings.reset();
 }

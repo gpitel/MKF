@@ -1,8 +1,8 @@
 #pragma once
 
 // The ring description: a two-leg core (U, UI, UR, UT, C) whose legs, yokes and formers the thermal network
-// reads in place of the concentric core nodes. Private to the thermal model: included only by Temperature.cpp
-// and TemperatureRing.cpp. Temperature.h forward-declares RingTopology and holds it through a shared pointer,
+// reads in place of the concentric core nodes. Private to the thermal model: included only by Temperature.cpp,
+// TemperatureRing.cpp and the ring tests. Temperature.h forward-declares RingTopology and holds it through a shared pointer,
 // which keeps Temperature copyable with the type incomplete there.
 
 #include <MAS.hpp>

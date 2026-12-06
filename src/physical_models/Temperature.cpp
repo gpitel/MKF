@@ -4668,7 +4668,8 @@ void Temperature::createRingWindowConnections(size_t ambientIdx) {
         push(nodeIdx, face, otherIdx, HeatTransferType::CONDUCTION, area, gap, resistance, 0.0);
         conductingArea[{nodeIdx, face}] += area;
         // The radiation half: to the leg or former face across, taken as the same rectangle at the run's gap (a lower
-        // bound), and to the room through the window's open ends over the rest of the run's area.
+        // bound), and to the room through the window's open ends over the rest of the run's area. At gap 0 the view
+        // factor is undefined and the face touches what it would see, so there is none (ruled 2026-12-06).
         if (_config.includeRadiation && gap > 0) {
             const double depth = ringWindowShare(node, face) * faceArea / node.dimensions.height;
             const double f = alignedRectanglesViewFactor(depth, run.height, gap);
