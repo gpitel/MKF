@@ -4183,3 +4183,307 @@ TEST_CASE("Ring: the temperature field draws both legs where they stand", "[temp
         if (id.rfind("F-UI-TAPE", 0) == 0) CHECK(tapes > 0);
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// T14, the former: each wound leg's wall on the temperature field
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+// The middle of a wall's title: the wall has no node, and the title says so.
+const std::string kWallTitle = " (between leg and first layer): ";
+
+// A drawn polygon's corners in metres (the painter's scale undone; y up), with its title.
+struct SvgPolygon {
+    std::string label;
+    std::vector<std::array<double, 2>> corners;
+    double centreX() const {
+        double sum = 0;
+        for (const auto& corner : corners) sum += corner[0];
+        return sum / static_cast<double>(corners.size());
+    }
+    double minX() const {
+        double x = std::numeric_limits<double>::max();
+        for (const auto& corner : corners) x = std::min(x, corner[0]);
+        return x;
+    }
+};
+
+std::vector<SvgPolygon> readSvgPolygons(const std::string& svg) {
+    const double scale = Constants().coilPainterScale;
+    std::vector<SvgPolygon> polygons;
+    std::regex element(R"(<polygon\b([^>]*)>\s*(?:<title>([^<]*)</title>)?)");
+    std::regex pointsAttribute(R"( points="([^"]*)\")");
+    std::regex number(R"([-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)");
+    for (std::sregex_iterator it(svg.begin(), svg.end(), element), end; it != end; ++it) {
+        SvgPolygon polygon;
+        polygon.label = (*it)[2].matched ? (*it)[2].str() : "";
+        const std::string attributes = " " + (*it)[1].str();
+        std::smatch points;
+        REQUIRE(std::regex_search(attributes, points, pointsAttribute));
+        const std::string text = points[1].str();
+        std::vector<double> values;
+        for (std::sregex_iterator n(text.begin(), text.end(), number); n != std::sregex_iterator(); ++n) {
+            values.push_back(std::stod(n->str()));
+        }
+        REQUIRE(values.size() >= 6);
+        REQUIRE(values.size() % 2 == 0);
+        for (size_t i = 0; i + 1 < values.size(); i += 2) {
+            polygon.corners.push_back({values[i] / scale, -values[i + 1] / scale});
+        }
+        polygons.push_back(polygon);
+    }
+    return polygons;
+}
+
+std::string wallTitleStart(size_t column) {
+    return "Bobbin_Column_" + std::to_string(column) + kWallTitle;
+}
+
+std::vector<SvgPolygon> wallsOfColumn(const std::vector<SvgPolygon>& polygons, size_t column) {
+    std::vector<SvgPolygon> walls;
+    for (const auto& polygon : polygons) {
+        if (polygon.label.rfind(wallTitleStart(column), 0) == 0) walls.push_back(polygon);
+    }
+    return walls;
+}
+
+// The temperature a title prints, after its last ": ".
+double titleTemperature(const std::string& label) {
+    return std::stod(label.substr(label.rfind(": ") + 2));
+}
+
+std::string oneDecimal(double value) {
+    std::stringstream stream;
+    stream << std::fixed << std::setprecision(1) << value;
+    return stream.str();
+}
+
+bool isLegWound(const RingSolved& s, const RingCoreExpected& e, size_t leg) {
+    for (const auto& node : s.nodes) {
+        if (node.part == ThermalNodePartType::TURN && legRankOf(node, e) == leg) return true;
+    }
+    return false;
+}
+
+// The mean temperature of the turns the network joins to `leg` through its former's wall: the conduction links from
+// a turn's own-leg face to its own leg's node (createRingCoilToLegConnections). The painter picks its turns from the
+// coil's description, so the test reads them from the network instead.
+std::optional<double> firstLayerMean(const RingSolved& s, const RingCoreExpected& e, size_t leg) {
+    const size_t legIdx = nodeNamed(s.nodes, legName(e, leg));
+    std::set<size_t> turns;
+    for (const auto& r : s.resistances) {
+        if (r.type != HeatTransferType::CONDUCTION || r.nodeToId != legIdx || r.quadrantFrom != ownLegFaceOf(leg)) continue;
+        const auto& node = s.nodes[r.nodeFromId];
+        if (node.part == ThermalNodePartType::TURN && legRankOf(node, e) == leg) turns.insert(r.nodeFromId);
+    }
+    if (turns.empty()) return std::nullopt;
+    double sum = 0;
+    for (size_t idx : turns) sum += s.nodes[idx].temperature;
+    return sum / static_cast<double>(turns.size());
+}
+
+std::vector<SvgPolygon> paintedPolygons(const OpenMagnetics::Magnetic& magnetic, const std::map<std::string, double>& temperatures,
+                                        const std::filesystem::path& file) {
+    OpenMagnetics::Painter painter(file);
+    painter.paint_temperature_field(magnetic, temperatures, true);
+    return readSvgPolygons(painter.export_svg());
+}
+
+std::filesystem::path thermalSvgDir() {
+    const char* dirName = std::getenv("MKF_THERMAL_SVG_DIR");
+    const auto outDir = dirName != nullptr && std::string(dirName) != "" ? std::filesystem::path(dirName)
+                                                                         : std::filesystem::temp_directory_path();
+    std::filesystem::create_directories(outDir);
+    return outDir;
+}
+
+// The coil of `magnetic` on the same record with the tube's wall taken out.
+OpenMagnetics::Magnetic withoutTubeWall(const OpenMagnetics::Magnetic& magnetic) {
+    json coil = toJson(magnetic.get_coil());
+    REQUIRE(coil.at("bobbin").is_object());
+    coil["bobbin"]["processedDescription"]["columnThickness"] = 0.0;
+    return assemble(magnetic.get_core(), coil);
+}
+
+}  // namespace
+
+TEST_CASE("Ring: the temperature field draws each former's wall between its leg and its first layer", "[temperature][ring-network][painter]") {
+    // A former has no node: the ring network charges its wall in series between the leg and the turns nearest it. The
+    // field draws the wall on both sides of each wound leg, where the bobbin record puts it, at the midpoint of the
+    // leg's temperature and the mean of those turns' temperatures. The clearance between the bore and the leg is
+    // left as background. Shapes are read from the SVG's coordinates and titles, never through a CSS class.
+    const auto outDir = thermalSvgDir();
+    const double tolerance = 5e-6;   // m: the SVG keeps one decimal of its 30000 units per metre
+
+    for (const std::string id : {"F-UI-A", "F-UI-B", "F-UI-AB", "F-UI-SPACER", "F-UI-TAPE", "F-UI-TAPE-B", "F-UI-LIST",
+                                 "F-UI-TUBE", "F-UI-CUT", "F-UI-CUT-LIST", "F-UI-UNEQUAL", "F-UI-CONTIG", "F-UI-B-NOSEC",
+                                 "F-U1", "F-UR", "F-UT", "F-C"}) {
+        CAPTURE(id);
+        Settings::GetInstance().reset();
+        auto magnetic = ringFixture(id);
+        auto solved = ringSolve(magnetic, 2.0, 0.01);
+        const auto e = ringCoreExpected(magnetic.get_core());
+        std::map<std::string, double> temperatures;
+        for (const auto& node : solved.nodes) temperatures[node.name] = node.temperature;
+        const auto polygons = paintedPolygons(magnetic, temperatures, outDir / ("thermal_ring_wall_" + id + ".svg"));
+
+        // The same field from every temperature times 1e9: the title's one decimal then holds the painted value to
+        // about 1e-12 of itself.
+        std::map<std::string, double> scaled;
+        for (const auto& [name, temperature] : temperatures) scaled[name] = temperature * 1e9;
+        const auto scaledPolygons = paintedPolygons(magnetic, scaled, outDir / ("thermal_ring_wall_" + id + "_scaled.svg"));
+
+        // No turn has a temperature: each wall takes its leg's.
+        std::map<std::string, double> withoutTurns;
+        for (const auto& node : solved.nodes) {
+            if (node.part != ThermalNodePartType::TURN) withoutTurns[node.name] = node.temperature;
+        }
+        const auto bareTurnPolygons = paintedPolygons(magnetic, withoutTurns, outDir / ("thermal_ring_wall_" + id + "_noturns.svg"));
+
+        size_t woundLegs = 0;
+        for (size_t leg = 0; leg < 2; ++leg) {
+            CAPTURE(leg);
+            const size_t column = e.column[leg];
+            const auto walls = wallsOfColumn(polygons, column);
+            if (!isLegWound(solved, e, leg)) {
+                CHECK(walls.empty());
+                continue;
+            }
+            ++woundLegs;
+            REQUIRE(walls.size() == 2);
+
+            // One wall on each side of the leg: its inner face at the bore, its outer face at the former's half width
+            // over the leg's bobbin window, and its flanges, if any, at the window's ends.
+            const auto former = formerExpected(magnetic, e, leg);
+            const double bore = former.halfWidth - former.wall;
+            std::set<int> sides;
+            for (const auto& wall : walls) {
+                const int side = wall.centreX() > e.axisX[leg] ? 1 : -1;
+                sides.insert(side);
+                double innerFace = std::numeric_limits<double>::max();
+                double minY = std::numeric_limits<double>::max(), maxY = std::numeric_limits<double>::lowest();
+                std::vector<double> outerFaceY;
+                for (const auto& corner : wall.corners) {
+                    const double fromAxis = side * (corner[0] - e.axisX[leg]);
+                    innerFace = std::min(innerFace, fromAxis);
+                    minY = std::min(minY, corner[1]);
+                    maxY = std::max(maxY, corner[1]);
+                    if (std::abs(fromAxis - former.halfWidth) <= tolerance) outerFaceY.push_back(corner[1]);
+                }
+                CAPTURE(side, wall.label);
+                CHECK_THAT(innerFace, Catch::Matchers::WithinAbs(bore, tolerance));
+                REQUIRE(outerFaceY.size() == 2);
+                CHECK_THAT(std::min(outerFaceY[0], outerFaceY[1]), Catch::Matchers::WithinAbs(former.bottomY, tolerance));
+                CHECK_THAT(std::max(outerFaceY[0], outerFaceY[1]), Catch::Matchers::WithinAbs(former.topY, tolerance));
+                CHECK_THAT(minY, Catch::Matchers::WithinAbs(former.bottomY - former.flange, tolerance));
+                CHECK_THAT(maxY, Catch::Matchers::WithinAbs(former.topY + former.flange, tolerance));
+            }
+            CHECK(sides.size() == 2);
+
+            // Its temperature: the midpoint of the leg's and the mean of the turns the network joins to the leg.
+            const double legTemperature = temperatures.at(legName(e, leg));
+            const auto firstLayer = firstLayerMean(solved, e, leg);
+            REQUIRE(firstLayer);
+            const double expected = (legTemperature + firstLayer.value()) / 2.0;
+            for (const auto& wall : walls) {
+                CHECK(wall.label.rfind(wallTitleStart(column) + oneDecimal(expected) + " ", 0) == 0);
+            }
+            const auto scaledWalls = wallsOfColumn(scaledPolygons, column);
+            REQUIRE(scaledWalls.size() == 2);
+            for (const auto& wall : scaledWalls) {
+                CHECK_THAT(titleTemperature(wall.label), Catch::Matchers::WithinRel(expected * 1e9, 1e-9));
+            }
+            const auto bareTurnWalls = wallsOfColumn(bareTurnPolygons, column);
+            REQUIRE(bareTurnWalls.size() == 2);
+            for (const auto& wall : bareTurnWalls) {
+                CHECK(wall.label.rfind(wallTitleStart(column) + oneDecimal(legTemperature) + " ", 0) == 0);
+            }
+        }
+        CHECK(woundLegs > 0);
+    }
+    Settings::GetInstance().reset();
+}
+
+TEST_CASE("Ring: a former with no wall draws no wall on the temperature field", "[temperature][ring-network][painter]") {
+    // F-UI-A's field painted on the same record with the tube's wall taken out; its bare leg 1 draws none either.
+    Settings::GetInstance().reset();
+    auto magnetic = ringFixture("F-UI-A");
+    auto solved = ringSolve(magnetic, 2.0, 0.01);
+    std::map<std::string, double> temperatures;
+    for (const auto& node : solved.nodes) temperatures[node.name] = node.temperature;
+    const auto polygons = paintedPolygons(withoutTubeWall(magnetic), temperatures, thermalSvgDir() / "thermal_ring_wall_F-UI-A_no_wall.svg");
+    size_t legs = 0;
+    for (const auto& polygon : polygons) {
+        CAPTURE(polygon.label);
+        CHECK(polygon.label.find(kWallTitle) == std::string::npos);
+        if (polygon.label.rfind("Core_Column_", 0) == 0) ++legs;
+    }
+    // The field is still there, without the wall.
+    CHECK(legs == 2);
+    Settings::GetInstance().reset();
+}
+
+TEST_CASE("Ring: the former's wall on the temperature field has the coil plot's outline", "[temperature][ring-network][painter]") {
+    // Where the coil plot draws each wound leg's former as its own record states it, the two plots show the same
+    // outline. Not compared, because the coil plot draws every former from the first record about the first leg:
+    // F-UI-B-NOSEC, whose one former it draws on the first leg instead of the second, and F-UI-UNEQUAL, whose second
+    // former it draws as tall as the first. Nor F-UI-TUBE, whose zero flange the coil plot draws one SVG unit thick.
+    const auto outDir = thermalSvgDir();
+    const double tolerance = 5e-6;
+    auto byLeftEdge = [](const SvgPolygon& a, const SvgPolygon& b) { return a.minX() < b.minX(); };
+    for (const std::string id : {"F-UI-A", "F-UI-B", "F-UI-AB", "F-UI-TAPE", "F-UI-LIST", "F-UI-CUT", "F-UI-CUT-LIST", "F-U1", "F-UR",
+                                 "F-UT", "F-C"}) {
+        CAPTURE(id);
+        Settings::GetInstance().reset();
+        auto magnetic = ringFixture(id);
+        auto solved = ringSolve(magnetic, 2.0, 0.01);
+        std::map<std::string, double> temperatures;
+        for (const auto& node : solved.nodes) temperatures[node.name] = node.temperature;
+        std::vector<SvgPolygon> walls;
+        for (const auto& polygon : paintedPolygons(magnetic, temperatures, outDir / ("thermal_ring_wall_" + id + ".svg"))) {
+            if (polygon.label.find(kWallTitle) != std::string::npos) walls.push_back(polygon);
+        }
+
+        OpenMagnetics::Painter coilPlot(outDir / ("ring_bobbin_" + id + ".svg"));
+        coilPlot.paint_bobbin(magnetic);
+        auto outlines = readSvgPolygons(coilPlot.export_svg());
+        REQUIRE(!walls.empty());
+        REQUIRE(outlines.size() == walls.size());
+        std::sort(walls.begin(), walls.end(), byLeftEdge);
+        std::sort(outlines.begin(), outlines.end(), byLeftEdge);
+        for (size_t k = 0; k < walls.size(); ++k) {
+            CAPTURE(k, walls[k].label);
+            auto wallCorners = walls[k].corners;
+            auto outlineCorners = outlines[k].corners;
+            std::sort(wallCorners.begin(), wallCorners.end());
+            std::sort(outlineCorners.begin(), outlineCorners.end());
+            REQUIRE(wallCorners.size() == outlineCorners.size());
+            for (size_t c = 0; c < wallCorners.size(); ++c) {
+                CHECK_THAT(wallCorners[c][0], Catch::Matchers::WithinAbs(outlineCorners[c][0], tolerance));
+                CHECK_THAT(wallCorners[c][1], Catch::Matchers::WithinAbs(outlineCorners[c][1], tolerance));
+            }
+        }
+    }
+    Settings::GetInstance().reset();
+}
+
+TEST_CASE("Ring: a shell core's temperature field draws no former wall", "[temperature][ring-network][painter]") {
+    // The wall belongs to the two-leg families only; a three-leg core keeps its own bobbin nodes and drawing.
+    for (const std::string id : {"F-SHELL-E", "F-SHELL-EP17"}) {
+        CAPTURE(id);
+        Settings::GetInstance().reset();
+        auto fixture = shellFixture(id);
+        auto solved = solveWithTurnLosses(fixture.magnetic, fixture.coreLoss, fixture.turnLosses, fixture.base);
+        std::map<std::string, double> temperatures;
+        for (const auto& node : solved.nodes) temperatures[node.name] = node.temperature;
+        const auto polygons = paintedPolygons(fixture.magnetic, temperatures, thermalSvgDir() / ("thermal_shell_wall_" + id + ".svg"));
+        REQUIRE(!polygons.empty());
+        for (const auto& polygon : polygons) {
+            CAPTURE(polygon.label);
+            CHECK(polygon.label.find(kWallTitle) == std::string::npos);
+            CHECK(polygon.label.rfind("Bobbin_Column_", 0) != 0);
+        }
+    }
+    Settings::GetInstance().reset();
+}

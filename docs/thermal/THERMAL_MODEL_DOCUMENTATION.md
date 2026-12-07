@@ -494,6 +494,15 @@ same number. `wrap(r)` is the turn length at radius r on that leg's former.
 under its coil is covered, the band on the former past the coil convects through the former's wall, and the band
 past the former convects bare. The coils' outer faces convect as on the concentric network.
 
+### The Temperature Plot
+
+`Painter::paint_temperature_field` draws each leg and yoke where it stands. A former has no node, so the plot
+draws each wound leg's wall on both sides of the leg where that leg's own record puts it (from the bore to the
+tube's outer face, over the leg's bobbin window, with the record's flanges) and colours it at the midpoint of the
+leg's temperature and the mean of the turns that no other turn or tape hides from the leg, the same turns the
+network joins to the leg through the wall. Its title, `Bobbin_Column_<k> (between leg and first layer): <T> °C`,
+says it is not a node. The clearance between the bore and the leg is left as background.
+
 ### What the Model Leaves Out
 
 - **Varnish.** The model assumes the former fits its leg closely and the part is vacuum varnished, so no air
