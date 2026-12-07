@@ -497,11 +497,22 @@ past the former convects bare. The coils' outer faces convect as on the concentr
 ### The Temperature Plot
 
 `Painter::paint_temperature_field` draws each leg and yoke where it stands. A former has no node, so the plot
-draws each wound leg's wall on both sides of the leg where that leg's own record puts it (from the bore to the
-tube's outer face, over the leg's bobbin window, with the record's flanges) and colours it at the midpoint of the
-leg's temperature and the mean of the turns that no other turn or tape hides from the leg, the same turns the
-network joins to the leg through the wall. Its title, `Bobbin_Column_<k> (between leg and first layer): <T> °C`,
-says it is not a node. The clearance between the bore and the leg is left as background.
+draws each wound leg's wall on both sides of the leg: from the bore to the tube's outer face, over the leg's bobbin
+window, with the flanges of the record that owns that window. The outer face stands at the record's column width
+when the record's window for the leg starts there. Otherwise the record does not describe this leg's former, and
+the face stands at the leg's half width plus the record's wall, as the network takes it.
+
+The wall is coloured at the midpoint of the leg's temperature and the mean temperature of the leg's first layer.
+The first layer is every item the network joins to the leg through the wall: the turns and tapes of that leg's
+coil that no other item of the coil hides from the leg. Tapes count. A layer drawn less than 1e-9 m thick, with
+no stated thickness, is the winder's marker between touching layers; the network makes no node of it, so it hides
+nothing. Each item belongs to the leg its section is wound on, not to the leg whose axis is nearest.
+
+The plot draws no wall where the network has none: on a leg whose record has a zero `columnThickness`, on a leg
+none of whose first-layer items has a temperature (after a core-only solve, for one), and on a planar winding,
+which the network solves on the concentric path. The wall's title,
+`Bobbin_Column_<k> (between leg and first layer): <T> °C`, says it is not a node. The clearance between the
+bore and the leg is left as background.
 
 ### What the Model Leaves Out
 
