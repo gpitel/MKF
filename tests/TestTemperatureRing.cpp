@@ -4809,6 +4809,69 @@ TEST_CASE("Ring: the former's wall on the temperature field has the coil plot's 
     Settings::GetInstance().reset();
 }
 
+// One half of a wound leg's former as its record states it (recordWall), corner for corner: on one side of the leg
+// (side +1: +x, -1: -x), the tube from the bore to its outer face over the leg's window, and a flange at each end of
+// the window reaching past the tube. This is the section the coil plot draws.
+std::vector<std::array<double, 2>> recordFormerHalf(const RecordWall& wall, double axisX, int side) {
+    auto at = [&](double fromAxis, double y) { return std::array<double, 2>{axisX + side * fromAxis, y}; };
+    return {at(wall.bore, wall.topY + wall.flange), at(wall.reach, wall.topY + wall.flange), at(wall.reach, wall.topY),
+            at(wall.outerFace, wall.topY),          at(wall.outerFace, wall.bottomY),        at(wall.reach, wall.bottomY),
+            at(wall.reach, wall.bottomY - wall.flange), at(wall.bore, wall.bottomY - wall.flange)};
+}
+
+// The coil plot's formers against the records: paint_bobbin draws both halves of every wound leg's former, each at
+// the corners its record gives, and nothing else. A leg is wound when the network puts a turn on it.
+void checkCoilPlotFormers(const OpenMagnetics::Magnetic& magnetic, const std::filesystem::path& file) {
+    const double tolerance = 5e-6;   // m: the SVG keeps one decimal of its 30000 units per metre
+    const auto solved = ringSolve(magnetic, 2.0, 0.01);
+    const auto e = ringCoreExpected(magnetic.get_core());
+    std::vector<std::vector<std::array<double, 2>>> expected;
+    for (size_t leg = 0; leg < 2; ++leg) {
+        if (!isLegWound(solved, e, leg)) continue;
+        const auto wall = recordWall(magnetic, e, leg);
+        for (int side : {-1, 1}) expected.push_back(recordFormerHalf(wall, e.axisX[leg], side));
+    }
+    OpenMagnetics::Painter coilPlot(file);
+    coilPlot.paint_bobbin(magnetic);
+    std::vector<std::vector<std::array<double, 2>>> drawn;
+    for (const auto& polygon : readSvgPolygons(coilPlot.export_svg())) drawn.push_back(polygon.corners);
+    REQUIRE(!expected.empty());
+    REQUIRE(drawn.size() == expected.size());
+    auto leftEdge = [](const std::vector<std::array<double, 2>>& corners) {
+        double x = std::numeric_limits<double>::max();
+        for (const auto& corner : corners) x = std::min(x, corner[0]);
+        return x;
+    };
+    auto byLeftEdge = [&](const auto& a, const auto& b) { return leftEdge(a) < leftEdge(b); };
+    std::sort(expected.begin(), expected.end(), byLeftEdge);
+    std::sort(drawn.begin(), drawn.end(), byLeftEdge);
+    for (size_t k = 0; k < drawn.size(); ++k) {
+        CAPTURE(k);
+        auto expectedCorners = expected[k];
+        auto drawnCorners = drawn[k];
+        std::sort(expectedCorners.begin(), expectedCorners.end());
+        std::sort(drawnCorners.begin(), drawnCorners.end());
+        REQUIRE(drawnCorners.size() == expectedCorners.size());
+        for (size_t c = 0; c < drawnCorners.size(); ++c) {
+            CAPTURE(c, expectedCorners[c][0], expectedCorners[c][1]);
+            CHECK_THAT(drawnCorners[c][0], Catch::Matchers::WithinAbs(expectedCorners[c][0], tolerance));
+            CHECK_THAT(drawnCorners[c][1], Catch::Matchers::WithinAbs(expectedCorners[c][1], tolerance));
+        }
+    }
+}
+
+TEST_CASE("Ring: the coil plot draws a one-window former on the leg its window names", "[temperature][ring-network][painter]") {
+    // A bobbin with one window wraps the leg that window names. F-UI-B-NOSEC's one record names the second leg, where
+    // its coil is wound; F-U1-NOSEC's wraps the first. The coil plot draws each former on that leg, as its record states it.
+    const auto outDir = thermalSvgDir();
+    for (const std::string id : {"F-UI-B-NOSEC", "F-U1-NOSEC"}) {
+        CAPTURE(id);
+        Settings::GetInstance().reset();
+        checkCoilPlotFormers(ringFixture(id), outDir / ("ring_bobbin_one_window_" + id + ".svg"));
+    }
+    Settings::GetInstance().reset();
+}
+
 TEST_CASE("Ring: a shell core's temperature field draws no former wall", "[temperature][ring-network][painter]") {
     // The wall belongs to the two-leg families only; a three-leg core keeps its own bobbin nodes and drawing.
     for (const std::string id : {"F-SHELL-E", "F-SHELL-EP17"}) {

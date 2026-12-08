@@ -1446,6 +1446,17 @@ void Painter::paint_two_piece_set_bobbin(Magnetic magnetic) {
             woundLateralColumns[windowIndex] = static_cast<size_t>(columnEdge.value());
         }
     }
+    else if (bobbinWindingWindows[0].get_column() && bobbinWindingWindows[0].get_coordinates()) {
+        // Windows that all wrap one column (one former, or a split bobbin's stacked chambers) name that column.
+        // When it is not the core's main one, as for a lone coil on a two-leg core's second leg, the former is
+        // drawn on it like a lateral one. Drawn on the main leg, it stood where no turn was.
+        auto columnEdge = bobbinWindingWindows[0].get_column().value();
+        if (columnEdge >= 0 && static_cast<size_t>(columnEdge) < coreColumns.size() &&
+            static_cast<size_t>(columnEdge) != magnetic.get_mutable_core().get_main_column_index()) {
+            woundLateralColumns[0] = static_cast<size_t>(columnEdge);
+            mainColumnWound = false;
+        }
+    }
 
     // The reflection axis that maps the main bobbin's wall face onto the leg face:
     // the CORE window's midline, halfway between the main leg's face and the facing
@@ -1543,7 +1554,7 @@ void Painter::paint_two_piece_set_bobbin(Magnetic magnetic) {
         }
     }
 
-    if (perColumnWindows) {
+    if (!woundLateralColumns.empty()) {
         // One bobbin per lateral-wound window, wrapping ITS column, drawn as BOTH
         // halves: the window-side half (main polygon reflected across the core
         // window's midline so its column wall lands on the leg's inner face) and the
