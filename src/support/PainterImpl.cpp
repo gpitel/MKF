@@ -3902,6 +3902,9 @@ std::vector<std::string> ring_first_layer_items(Coil& coil, const RingCoilColumn
                 turn.get_name());
         }
     }
+    // Two items whose faces stand at the same distance from the leg and whose heights overlap can still come out in
+    // another order than the network's: its sort (unshadowedShares, Temperature.cpp) is not stable, so which of them
+    // hides the other is not fixed there. The winder does not lay out such items.
     std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.inner < b.inner; });
     const double tolerance = 1e-7;   // m: the network's kEnclosureGeometryTolerance
     std::vector<std::pair<double, double>> hidden;   // disjoint height spans already hidden from the leg
@@ -4069,6 +4072,10 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
     double ringLegsMinX = 0, ringLegsMaxX = 0;   // the legs alone: the yokes span these, not the turns
     double ringLegHeight = 0, ringTopYoke = 0, ringBottomYoke = 0;
     std::set<size_t> ringLegsWithCrossings;
+    // The leg each section of a two-leg coil is wound on. A turn or tape belongs to its section's leg, as in the
+    // network, not to the leg whose axis is nearest: a wide leg's coil can stand nearer the narrow leg's axis, and a
+    // coil can run past the window's midline toward a bare leg.
+    RingCoilColumns ringColumns;
     // A two-leg core's former walls that are drawn, each with its painted temperature; empty off a ring.
     struct RingWall {
         RingFormerOutline former;
@@ -4098,6 +4105,7 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
         ringLegsMaxX = ringMaxX;
         ringMinY = -(ringLegHeight / 2 + ringBottomYoke);
         ringMaxY = ringLegHeight / 2 + ringTopYoke;
+        ringColumns = ring_coil_columns(coil, core);
         auto widen = [&](double x, double y, double halfWidth, double halfHeight) {
             ringMinX = std::min(ringMinX, x - halfWidth);
             ringMaxX = std::max(ringMaxX, x + halfWidth);
@@ -4115,7 +4123,12 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
                 const double halfHeight = (dimensions.size() >= 2 ? dimensions[1] : dimensions[0]) / 2;
                 widen(turn.get_coordinates()[0], turn.get_coordinates()[1], halfWidth, halfHeight);
                 if (turn.get_additional_coordinates()) {
-                    ringLegsWithCrossings.insert(nearest_leg(columns, turn.get_coordinates()[0]));
+                    // A bobbin window can name a column the core lacks. The network refuses such a coil; the plot
+                    // gives that column no far sides, which keeps the columns[leg] reads below inside the core.
+                    const size_t leg = ring_item_column(ringColumns, turn.get_section(), columns, turn.get_coordinates()[0]);
+                    if (leg < columns.size()) {
+                        ringLegsWithCrossings.insert(leg);
+                    }
                     for (const auto& crossing : turn.get_additional_coordinates().value()) {
                         if (crossing.size() >= 2) {
                             widen(crossing[0], crossing[1], halfWidth, halfHeight);
@@ -4124,8 +4137,8 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
                 }
             }
         }
-        // A tape wraps its leg: when the leg's turns show their second crossings, the tape's far side stands
-        // at the mirror image of its near side about the leg's axis.
+        // A tape wraps its own coil's leg: when that leg's turns show their second crossings, the tape's far side
+        // stands at the mirror image of its near side about the leg's axis.
         if (coil.get_layers_description()) {
             const auto ringLayers = coil.get_layers_description().value();
             for (const auto& layer : ringLayers) {
@@ -4135,7 +4148,7 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
                 }
                 const double x = layer.get_coordinates()[0];
                 widen(x, layer.get_coordinates()[1], layer.get_dimensions()[0] / 2, layer.get_dimensions()[1] / 2);
-                const size_t leg = nearest_leg(columns, x);
+                const size_t leg = ring_item_column(ringColumns, layer.get_section(), columns, x);
                 if (ringLegsWithCrossings.count(leg)) {
                     widen(2 * columns[leg].get_coordinates()[0] - x, layer.get_coordinates()[1],
                           layer.get_dimensions()[0] / 2, layer.get_dimensions()[1] / 2);
@@ -4147,7 +4160,6 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
         // and is painted at their midpoint. A leg none of whose first-layer items has a temperature in the map, as after
         // a core-only solve, gets no wall: the plot shows only what the network solved. A former stands on both sides
         // of its leg, and its flanges reach past the turns on the room side.
-        const auto ringColumns = ring_coil_columns(coil, core);
         for (const auto& former : ring_former_outlines(coil, core)) {
             const auto legTemperature = findNodeTemperatureExact("Core_Column_" + std::to_string(former.column));
             double firstLayerSum = 0;
@@ -4670,11 +4682,14 @@ void Painter::paint_temperature_field(Magnetic magnetic, const std::map<std::str
                                 std::string cssClassName = generate_random_string();
                                 _root.style("." + cssClassName).set_attr("fill", color).set_attr("opacity", "1.0");
                                 paint_rectangle(xCoord, yCoord, width, height, cssClassName, shapes, 0, {0, 0}, label);
-                                // The far side of the wrap: the near side mirrored about its leg's axis
-                                if (isRing && ringLegsWithCrossings.count(nearest_leg(columns, xCoord))) {
-                                    const double axis = columns[nearest_leg(columns, xCoord)].get_coordinates()[0];
-                                    paint_rectangle(2 * axis - xCoord, yCoord, width, height, cssClassName, shapes, 0, {0, 0},
-                                                    name + " (far side): " + stream.str() + " °C");
+                                // The far side of the wrap: the near side mirrored about the axis of its own coil's leg
+                                if (isRing) {
+                                    const size_t leg = ring_item_column(ringColumns, layer.get_section(), columns, xCoord);
+                                    if (ringLegsWithCrossings.count(leg)) {
+                                        const double axis = columns[leg].get_coordinates()[0];
+                                        paint_rectangle(2 * axis - xCoord, yCoord, width, height, cssClassName, shapes, 0, {0, 0},
+                                                        name + " (far side): " + stream.str() + " °C");
+                                    }
                                 }
                             }
                             break;
