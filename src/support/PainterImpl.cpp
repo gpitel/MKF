@@ -1479,11 +1479,16 @@ void Painter::paint_two_piece_set_bobbin(Magnetic magnetic) {
         double lateralFace = mainX + std::abs(lateralColumn.get_coordinates()[0] - mainX) - lateralColumn.get_width() / 2;
         return (mainFace + lateralFace) / 2;
     };
-    if (mainColumnWound && lateralColumnWound && !woundLateralColumns.empty()) {
-        for (auto& [windowIndex, columnIndex] : woundLateralColumns) {
-            bobbinOuterWidth = std::min(bobbinOuterWidth, coreWindowMidlineOf(columnIndex));
+    // Where the main column and a lateral one are both wound, every former's flanges stop at the midline.
+    auto cutAtMidline = [&](double outerWidth) {
+        if (mainColumnWound && lateralColumnWound) {
+            for (auto& [windowIndex, columnIndex] : woundLateralColumns) {
+                outerWidth = std::min(outerWidth, coreWindowMidlineOf(columnIndex));
+            }
         }
-    }
+        return outerWidth;
+    };
+    bobbinOuterWidth = cutAtMidline(bobbinOuterWidth);
 
     double bobbinOuterHeight = wallThickness;
     if (perColumnWindows) {
@@ -1496,23 +1501,69 @@ void Painter::paint_two_piece_set_bobbin(Magnetic magnetic) {
         }
     }
 
-    std::vector<SVG::Point> bobbinPoints = {};
-    bobbinPoints.push_back(SVG::Point(bobbinCoordinates[0] + bobbinProcessedDescription.get_column_width().value() - columnThickness,
-                                      bobbinCoordinates[1] + bobbinOuterHeight / 2));
-    bobbinPoints.push_back(SVG::Point(bobbinOuterWidth,
-                                      bobbinCoordinates[1] + bobbinOuterHeight / 2));
-    bobbinPoints.push_back(SVG::Point(bobbinOuterWidth,
-                                      bobbinCoordinates[1] + bobbinOuterHeight / 2 - wallThickness));
-    bobbinPoints.push_back(SVG::Point(bobbinCoordinates[0] + bobbinProcessedDescription.get_column_width().value(),
-                                      bobbinCoordinates[1] + bobbinOuterHeight / 2 - wallThickness));
-    bobbinPoints.push_back(SVG::Point(bobbinCoordinates[0] + bobbinProcessedDescription.get_column_width().value(),
-                                      bobbinCoordinates[1] - bobbinOuterHeight / 2 + wallThickness));
-    bobbinPoints.push_back(SVG::Point(bobbinOuterWidth,
-                                      bobbinCoordinates[1] - bobbinOuterHeight / 2 + wallThickness));
-    bobbinPoints.push_back(SVG::Point(bobbinOuterWidth,
-                                      bobbinCoordinates[1] - bobbinOuterHeight / 2));
-    bobbinPoints.push_back(SVG::Point(bobbinCoordinates[0] + bobbinProcessedDescription.get_column_width().value() - columnThickness,
-                                      bobbinCoordinates[1] - bobbinOuterHeight / 2));
+    // The +x half of one former on the main leg's frame: its tube from the bore to the column width, and a flange
+    // at each end of its chamber reaching outerWidth.
+    auto formerPoints = [&](double columnWidth, double tubeThickness, double flangeThickness, double outerWidth,
+                            double outerHeight, double centreY) {
+        std::vector<SVG::Point> points;
+        points.push_back(SVG::Point(bobbinCoordinates[0] + columnWidth - tubeThickness, centreY + outerHeight / 2));
+        points.push_back(SVG::Point(outerWidth, centreY + outerHeight / 2));
+        points.push_back(SVG::Point(outerWidth, centreY + outerHeight / 2 - flangeThickness));
+        points.push_back(SVG::Point(bobbinCoordinates[0] + columnWidth, centreY + outerHeight / 2 - flangeThickness));
+        points.push_back(SVG::Point(bobbinCoordinates[0] + columnWidth, centreY - outerHeight / 2 + flangeThickness));
+        points.push_back(SVG::Point(outerWidth, centreY - outerHeight / 2 + flangeThickness));
+        points.push_back(SVG::Point(outerWidth, centreY - outerHeight / 2));
+        points.push_back(SVG::Point(bobbinCoordinates[0] + columnWidth - tubeThickness, centreY - outerHeight / 2));
+        return points;
+    };
+    std::vector<SVG::Point> bobbinPoints = formerPoints(bobbinProcessedDescription.get_column_width().value(), columnThickness,
+                                                        wallThickness, bobbinOuterWidth, bobbinOuterHeight, bobbinCoordinates[1]);
+
+    // With a window per column, a lateral former is its own: the record that owns its window gives the tube and
+    // flange thickness and the column width, and the window gives the chamber's height, its place along the leg and
+    // the flange reach. With a bobbin list that record is the element whose windows hold the merged one (the merge
+    // appends them in list order, and the ring network's formerRecord reads it the same way); else it is the one
+    // bobbin. Drawn as the main polygon reflected, a former whose window or record differs from the main one took
+    // the main one's height and thicknesses.
+    auto ownRecordOf = [&](size_t windowIndex) {
+        auto record = bobbinProcessedDescription;
+        const auto& list = magnetic.get_coil().get_per_column_bobbins();
+        if (!list || list->empty()) {
+            return record;
+        }
+        size_t start = 0;
+        for (const auto& element : list.value()) {
+            Bobbin candidate = std::holds_alternative<Bobbin>(element) ? std::get<Bobbin>(element)
+                                                                       : find_bobbin_by_name(std::get<std::string>(element));
+            if (!candidate.get_processed_description()) {
+                break;   // Coil::merge_per_column_bobbins refuses such an element; draw from the merged record
+            }
+            const size_t count = candidate.get_processed_description()->get_winding_windows().size();
+            if (windowIndex < start + count) {
+                record = candidate.get_processed_description().value();
+                break;
+            }
+            start += count;
+        }
+        return record;
+    };
+    auto lateralFormerPoints = [&](size_t windowIndex) {
+        const auto record = ownRecordOf(windowIndex);
+        const auto& window = bobbinWindingWindows[windowIndex];
+        const auto& mainWindow = bobbinWindingWindows[0];
+        double ownWallThickness = std::max(record.get_wall_thickness(), minPixelData);
+        double ownColumnThickness = std::max(record.get_column_thickness(), minPixelData);
+        double ownColumnWidth = record.get_column_width().value_or(record.get_column_depth());
+        double outerWidth = cutAtMidline(bobbinCoordinates[0] + ownColumnWidth + window.get_width().value());
+        double outerHeight = ownWallThickness;
+        outerHeight += window.get_height().value() + ownWallThickness;
+        double centreY = bobbinCoordinates[1];
+        if (window.get_coordinates() && mainWindow.get_coordinates() &&
+            window.get_coordinates().value()[1] != mainWindow.get_coordinates().value()[1]) {
+            centreY += window.get_coordinates().value()[1] - mainWindow.get_coordinates().value()[1];
+        }
+        return formerPoints(ownColumnWidth, ownColumnThickness, ownWallThickness, outerWidth, outerHeight, centreY);
+    };
 
     auto addBobbinPolygon = [&](const std::vector<SVG::Point>& points) {
         auto polygon = shapes->add_child<SVG::Polygon>(scale_points(points, 0, _scale));
@@ -1556,7 +1607,7 @@ void Painter::paint_two_piece_set_bobbin(Magnetic magnetic) {
 
     if (!woundLateralColumns.empty()) {
         // One bobbin per lateral-wound window, wrapping ITS column, drawn as BOTH
-        // halves: the window-side half (main polygon reflected across the core
+        // halves: the window-side half (its own polygon on the main leg's frame, reflected across the core
         // window's midline so its column wall lands on the leg's inner face) and the
         // outside-core half (that polygon reflected again across the leg's axis).
         // Side-mirrored for negative-x windows.
@@ -1565,7 +1616,9 @@ void Painter::paint_two_piece_set_bobbin(Magnetic magnetic) {
             double legAxisX = std::abs(coreColumns[columnIndex].get_coordinates()[0]);
             bool mirrorSide = windingWindow.get_coordinates().value()[0] < 0;
 
-            auto innerHalf = reflectAcross(bobbinPoints, coreWindowMidlineOf(columnIndex));
+            // A bobbin on one column (a lone former on a lateral leg) is the main polygon itself.
+            auto formerHalf = perColumnWindows ? lateralFormerPoints(windowIndex) : bobbinPoints;
+            auto innerHalf = reflectAcross(formerHalf, coreWindowMidlineOf(columnIndex));
             auto outerHalf = reflectAcross(innerHalf, legAxisX);
             if (mirrorSide) {
                 innerHalf = mirrorSideOf(innerHalf);

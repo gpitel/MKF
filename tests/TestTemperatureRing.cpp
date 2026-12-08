@@ -4872,6 +4872,20 @@ TEST_CASE("Ring: the coil plot draws a one-window former on the leg its window n
     Settings::GetInstance().reset();
 }
 
+TEST_CASE("Ring: the coil plot draws each leg's former from its own record", "[temperature][ring-network][painter]") {
+    // With a window per leg, each leg's former is the record that owns its window: its height and flange reach come
+    // from that window, its tube and flange thickness from that record. F-UI-UNEQUAL's second window is a third as tall
+    // as the first; F-UI-CUT-LIST-THICK's second record has a tube half as thick. F-UI-LIST, F-UI-AB and F-UR-AB have two
+    // equal formers, the last on legs of unequal width.
+    const auto outDir = thermalSvgDir();
+    for (const std::string id : {"F-UI-UNEQUAL", "F-UI-CUT-LIST-THICK", "F-UI-LIST", "F-UI-AB", "F-UR-AB"}) {
+        CAPTURE(id);
+        Settings::GetInstance().reset();
+        checkCoilPlotFormers(ringFixture(id), outDir / ("ring_bobbin_own_record_" + id + ".svg"));
+    }
+    Settings::GetInstance().reset();
+}
+
 TEST_CASE("Ring: a shell core's temperature field draws no former wall", "[temperature][ring-network][painter]") {
     // The wall belongs to the two-leg families only; a three-leg core keeps its own bobbin nodes and drawing.
     for (const std::string id : {"F-SHELL-E", "F-SHELL-EP17"}) {
