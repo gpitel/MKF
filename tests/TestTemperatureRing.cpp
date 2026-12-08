@@ -4766,15 +4766,15 @@ TEST_CASE("Ring: each leg's wall on the temperature field comes from its own bob
 }
 
 TEST_CASE("Ring: the former's wall on the temperature field has the coil plot's outline", "[temperature][ring-network][painter]") {
-    // Where the coil plot draws each wound leg's former as its own record states it, the two plots show the same
-    // outline. Not compared, because the coil plot draws every former from the first record about the first leg:
-    // F-UI-B-NOSEC, whose one former it draws on the first leg instead of the second, and F-UI-UNEQUAL, whose second
-    // former it draws as tall as the first. Nor F-UI-TUBE, whose zero flange the coil plot draws one SVG unit thick.
+    // The coil plot draws each wound leg's former as its own record states it, so the two plots show the same
+    // outline: F-UI-B-NOSEC's one former on the second leg, and F-UI-UNEQUAL's second former, a third as tall as the
+    // first. Not compared: F-UI-TUBE, whose zero flange the coil plot draws one SVG unit thick, so that a wall of an
+    // old file thinner than that still shows.
     const auto outDir = thermalSvgDir();
     const double tolerance = 5e-6;
     auto byLeftEdge = [](const SvgPolygon& a, const SvgPolygon& b) { return a.minX() < b.minX(); };
     for (const std::string id : {"F-UI-A", "F-UI-B", "F-UI-AB", "F-UI-TAPE", "F-UI-LIST", "F-UI-CUT", "F-UI-CUT-LIST", "F-U1", "F-UR",
-                                 "F-UT", "F-C"}) {
+                                 "F-UT", "F-C", "F-UI-B-NOSEC", "F-UI-UNEQUAL"}) {
         CAPTURE(id);
         Settings::GetInstance().reset();
         auto magnetic = ringFixture(id);
