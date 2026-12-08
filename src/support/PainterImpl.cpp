@@ -3904,7 +3904,7 @@ std::vector<std::string> ring_first_layer_items(Coil& coil, const RingCoilColumn
     }
     // Two items whose faces stand at the same distance from the leg and whose heights overlap can still come out in
     // another order than the network's: its sort (unshadowedShares, Temperature.cpp) is not stable, so which of them
-    // hides the other is not fixed there. The winder does not lay out such items.
+    // hides the other is not fixed there. Such items overlap each other.
     std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.inner < b.inner; });
     const double tolerance = 1e-7;   // m: the network's kEnclosureGeometryTolerance
     std::vector<std::pair<double, double>> hidden;   // disjoint height spans already hidden from the leg

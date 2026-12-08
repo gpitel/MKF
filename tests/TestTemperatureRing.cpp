@@ -4869,8 +4869,11 @@ TEST_CASE("Ring: the far-side fixtures hold the cases they are built for", "[tem
             if (node.part == ThermalNodePartType::INSULATION_LAYER) {
                 ++tapes[leg];
                 if (leg == 0 && x > midpoint) {
-                    UNSCOPED_INFO(node.name << " on the first leg at x = " << x);
-                    ++(x < midline ? tapesBetween : tapesPastMidline);
+                    // A tape counts as between the midpoint and the midline only when its outer face is inside the
+                    // midline: the far-side case's extent check needs that margin.
+                    const double outerFace = x + node.dimensions.width / 2.0;
+                    UNSCOPED_INFO(node.name << " on the first leg at x = " << x << ", its outer face at " << outerFace);
+                    ++(outerFace < midline ? tapesBetween : tapesPastMidline);
                 }
                 continue;
             }
@@ -4887,8 +4890,11 @@ TEST_CASE("Ring: the far-side fixtures hold the cases they are built for", "[tem
         if (id == "F-UR-AB-TAPE") {
             CHECK(columns[0].get_width() > columns[1].get_width());
             CHECK(midpoint < midline);
-            CHECK(tapesBetween > 0);
-            CHECK(tapesPastMidline == 0);
+            {
+                INFO("the case needs a first-leg tape past the axes' midpoint whose outer face is inside the window's midline");
+                CHECK(tapesBetween > 0);
+                CHECK(tapesPastMidline == 0);
+            }
             CHECK(turns[1] > 0);
             CHECK(crossedTurns[1] > 0);
             continue;

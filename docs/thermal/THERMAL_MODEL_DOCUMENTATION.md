@@ -520,8 +520,9 @@ plot, which can draw without the network, then takes the leg whose axis is neare
 The plot draws no wall where the network has none: on a leg whose record has a zero `columnThickness`, and on a
 planar winding, which the network solves on the concentric path. Nor does it draw one where it cannot take the
 wall's temperature from the network: on a leg whose own temperature is missing from the map, and on a leg none
-of whose first-layer items has a temperature in it (after a core-only solve, for one). The network may still
-have a wall on such a leg; the plot has no temperature to give it. The wall's title,
+of whose first-layer items has a temperature in it. After a core-only solve the network has no wall there
+either, since it reads no coil and so builds no turn, tape or link to the leg. A map from a full solve that has
+lost these temperatures leaves the network with a wall the plot cannot colour. The wall's title,
 `Bobbin_Column_<k> (between leg and first layer): <T> °C`, says it is not a node. The clearance between the
 bore and the leg is left as background.
 
