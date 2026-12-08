@@ -343,6 +343,25 @@ json mirroredBobbin(json bobbin, double axisSum, int64_t column) {
     return bobbin;
 }
 
+// A one-window bobbin record refitted to leg `column` of a two-leg core: a tube `tube` thick around the leg, of the
+// leg's shape and with no clearance, and the window `width` wide, starting at the tube on the side facing the other leg.
+json recordFittingLeg(json record, const OpenMagnetics::Core& core, size_t column, double tube, double width) {
+    const auto columns = core.get_processed_description()->get_columns();
+    const auto& leg = columns.at(column);
+    const double sign = columns.at(1 - column).get_coordinates()[0] > leg.get_coordinates()[0] ? 1.0 : -1.0;
+    auto& processed = record["processedDescription"];
+    processed["columnWidth"] = leg.get_width() / 2 + tube;
+    processed["columnDepth"] = leg.get_depth() / 2 + tube;
+    processed["columnThickness"] = tube;
+    processed["columnShape"] = leg.get_shape();
+    auto& window = processed["windingWindows"][0];
+    window["width"] = width;
+    window["area"] = width * window.at("height").get<double>();
+    window["coordinates"][0] = leg.get_coordinates()[0] + sign * (leg.get_width() / 2 + tube + width / 2);
+    window["column"] = column;
+    return record;
+}
+
 // ---------------------------------------------------------------------------------------------
 // The two-leg fixtures (spec D8.1)
 // ---------------------------------------------------------------------------------------------
@@ -459,7 +478,8 @@ OpenMagnetics::Magnetic withMirrorOnLeg1(const OpenMagnetics::Magnetic& magnetic
 // Settings.
 OpenMagnetics::Magnetic ringFixture(const std::string& id) {
     auto& settings = Settings::GetInstance();
-    settings.set_core_per_column_winding_windows(isUiFixture(id) || id == "F-UR-AB" || id == "F-UR-AB-TAPE");
+    settings.set_core_per_column_winding_windows(isUiFixture(id) || id == "F-UR-AB" || id == "F-UR-AB-TAPE" || id == "F-UR-AB-LIST" ||
+                                                 id == "F-UR-B-LIST" || id == "F-UR-B-ONE");
 
     if (id == "F-U1") {
         return quickRing("U 93/76/30", 15, "N87");
@@ -493,6 +513,36 @@ OpenMagnetics::Magnetic ringFixture(const std::string& id) {
                                                            windingJson("Secondary", 1, "Foil 0.2", "secondary")}));
         json narrow = toJson(windOnWindowZero(core, bobbin, {windingJson("Tertiary", 10, "Round 0.475 - Grade 1", "tertiary")}));
         return assemble(core, appendParts(wide, mirrorCoilParts(narrow, sumOfLegAxes(core), 1, "", " B")));
+    }
+    if (id == "F-UR-AB-LIST" || id == "F-UR-B-LIST" || id == "F-UR-B-ONE") {
+        // F-UR-AB's coils on formers that each fit their own leg: a list of two one-window records with a 1 mm tube.
+        // The wide leg's is the quick bobbin's window 0. The narrow leg's is no mirror of it: its column width is that
+        // leg's half width plus the tube, from that leg's axis, and its window runs from its tube to the wide leg's.
+        // AB-LIST winds both legs. B-LIST winds the narrow leg alone, so nothing cuts its flanges at the window's
+        // midline. B-ONE is B-LIST's coil on the narrow leg's record alone: one window, naming that leg, and no list.
+        auto core = OpenMagneticsTesting::get_quick_core("UR 64/40/20", json::array(), 1, "3C97");
+        json bobbin = toJson(OpenMagnetics::Bobbin::create_quick_bobbin(core, 0.001, 0.001));
+        json wide = toJson(windOnWindowZero(core, bobbin, {windingJson("Primary", 120, "Round 2.00 - Grade 1", "primary")}));
+        json narrow = toJson(windOnWindowZero(core, bobbin, {windingJson("Secondary", 10, "Round 0.475 - Grade 1", "secondary")}));
+        const auto columns = core.get_processed_description()->get_columns();
+        const double tube = 0.001;
+        const double wideTubeFace = columns[0].get_coordinates()[0] + bobbin.at("processedDescription").at("columnWidth").get<double>();
+        const double narrowTubeFace = columns[1].get_coordinates()[0] - columns[1].get_width() / 2 - tube;
+        json narrowRecord = recordFittingLeg(bobbinWithOneWindow(bobbin, 1), core, 1, tube, narrowTubeFace - wideTubeFace);
+        json list = json::array({bobbinWithOneWindow(bobbin, 0), narrowRecord});
+        const double axisSum = sumOfLegAxes(core);
+        if (id == "F-UR-AB-LIST") {
+            json coil = appendParts(wide, mirrorCoilParts(narrow, axisSum, 1, "", " B"));
+            coil["bobbin"] = list;
+            return assemble(core, coil);
+        }
+        json lone = replaceParts(narrow, mirrorCoilParts(narrow, axisSum, id == "F-UR-B-LIST" ? 1 : 0, "", ""));
+        if (id == "F-UR-B-LIST") {
+            lone["bobbin"] = list;
+        } else {
+            lone["bobbin"] = narrowRecord;
+        }
+        return assemble(core, lone);
     }
     if (id == "F-UT") return quickRing("UT 20", 10, "3C97");
     if (id == "F-C") return quickRing("C 8", 8, "3C97");
@@ -4767,14 +4817,15 @@ TEST_CASE("Ring: each leg's wall on the temperature field comes from its own bob
 
 TEST_CASE("Ring: the former's wall on the temperature field has the coil plot's outline", "[temperature][ring-network][painter]") {
     // The coil plot draws each wound leg's former as its own record states it, so the two plots show the same
-    // outline: F-UI-B-NOSEC's one former on the second leg, and F-UI-UNEQUAL's second former, a third as tall as the
-    // first. Not compared: F-UI-TUBE, whose zero flange the coil plot draws one SVG unit thick, so that a wall of an
-    // old file thinner than that still shows.
+    // outline: F-UI-B-NOSEC's one former on the second leg, F-UI-UNEQUAL's second former, a third as tall as the
+    // first, and on the UR core's legs of unequal width F-UR-AB-LIST's narrow-leg record and F-UR-B-ONE's lone one.
+    // Not compared: F-UI-TUBE, whose zero flange the coil plot draws one SVG unit thick, so that a wall of an old file
+    // thinner than that still shows.
     const auto outDir = thermalSvgDir();
     const double tolerance = 5e-6;
     auto byLeftEdge = [](const SvgPolygon& a, const SvgPolygon& b) { return a.minX() < b.minX(); };
     for (const std::string id : {"F-UI-A", "F-UI-B", "F-UI-AB", "F-UI-TAPE", "F-UI-LIST", "F-UI-CUT", "F-UI-CUT-LIST", "F-U1", "F-UR",
-                                 "F-UT", "F-C", "F-UI-B-NOSEC", "F-UI-UNEQUAL"}) {
+                                 "F-UT", "F-C", "F-UI-B-NOSEC", "F-UI-UNEQUAL", "F-UR-AB-LIST", "F-UR-B-ONE"}) {
         CAPTURE(id);
         Settings::GetInstance().reset();
         auto magnetic = ringFixture(id);
@@ -4862,9 +4913,10 @@ void checkCoilPlotFormers(const OpenMagnetics::Magnetic& magnetic, const std::fi
 
 TEST_CASE("Ring: the coil plot draws a one-window former on the leg its window names", "[temperature][ring-network][painter]") {
     // A bobbin with one window wraps the leg that window names. F-UI-B-NOSEC's one record names the second leg, where
-    // its coil is wound; F-U1-NOSEC's wraps the first. The coil plot draws each former on that leg, as its record states it.
+    // its coil is wound; F-U1-NOSEC's wraps the first. F-UR-B-ONE's names the narrow leg of a UR core, whose legs differ
+    // in width, and fits that leg. The coil plot draws each former on that leg, as its record states it.
     const auto outDir = thermalSvgDir();
-    for (const std::string id : {"F-UI-B-NOSEC", "F-U1-NOSEC"}) {
+    for (const std::string id : {"F-UI-B-NOSEC", "F-U1-NOSEC", "F-UR-B-ONE"}) {
         CAPTURE(id);
         Settings::GetInstance().reset();
         checkCoilPlotFormers(ringFixture(id), outDir / ("ring_bobbin_one_window_" + id + ".svg"));
@@ -4876,9 +4928,11 @@ TEST_CASE("Ring: the coil plot draws each leg's former from its own record", "[t
     // With a window per leg, each leg's former is the record that owns its window: its height and flange reach come
     // from that window, its tube and flange thickness from that record. F-UI-UNEQUAL's second window is a third as tall
     // as the first; F-UI-CUT-LIST-THICK's second record has a tube half as thick. F-UI-LIST, F-UI-AB and F-UR-AB have two
-    // equal formers, the last on legs of unequal width.
+    // equal formers, the last on legs of unequal width. On those legs F-UR-AB-LIST's second record fits the narrow leg,
+    // with its column width measured from that leg's axis; F-UR-B-LIST winds that leg alone, so its flanges reach the
+    // window's full width.
     const auto outDir = thermalSvgDir();
-    for (const std::string id : {"F-UI-UNEQUAL", "F-UI-CUT-LIST-THICK", "F-UI-LIST", "F-UI-AB", "F-UR-AB"}) {
+    for (const std::string id : {"F-UI-UNEQUAL", "F-UI-CUT-LIST-THICK", "F-UI-LIST", "F-UI-AB", "F-UR-AB", "F-UR-AB-LIST", "F-UR-B-LIST"}) {
         CAPTURE(id);
         Settings::GetInstance().reset();
         checkCoilPlotFormers(ringFixture(id), outDir / ("ring_bobbin_own_record_" + id + ".svg"));

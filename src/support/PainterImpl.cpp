@@ -1519,17 +1519,19 @@ void Painter::paint_two_piece_set_bobbin(Magnetic magnetic) {
     std::vector<SVG::Point> bobbinPoints = formerPoints(bobbinProcessedDescription.get_column_width().value(), columnThickness,
                                                         wallThickness, bobbinOuterWidth, bobbinOuterHeight, bobbinCoordinates[1]);
 
-    // With a window per column, a lateral former is its own: the record that owns its window gives the tube and
-    // flange thickness and the column width, and the window gives the chamber's height, its place along the leg and
-    // the flange reach. With a bobbin list that record is the element whose windows hold the merged one (the merge
-    // appends them in list order, and the ring network's formerRecord reads it the same way); else it is the one
-    // bobbin. Drawn as the main polygon reflected, a former whose window or record differs from the main one took
-    // the main one's height and thicknesses.
+    // The record that owns a window, with the window's index in it. With a bobbin list it is the element whose windows
+    // hold the merged one (the merge appends them in list order, and the ring network's formerRecord reads it the same
+    // way); else it is the one bobbin.
+    struct OwnRecord {
+        CoreBobbinProcessedDescription record;
+        size_t localWindow = 0;
+        bool isListElement = false;
+    };
     auto ownRecordOf = [&](size_t windowIndex) {
-        auto record = bobbinProcessedDescription;
+        OwnRecord own{bobbinProcessedDescription, windowIndex, false};
         const auto& list = magnetic.get_coil().get_per_column_bobbins();
         if (!list || list->empty()) {
-            return record;
+            return own;
         }
         size_t start = 0;
         for (const auto& element : list.value()) {
@@ -1540,21 +1542,44 @@ void Painter::paint_two_piece_set_bobbin(Magnetic magnetic) {
             }
             const size_t count = candidate.get_processed_description()->get_winding_windows().size();
             if (windowIndex < start + count) {
-                record = candidate.get_processed_description().value();
+                own = {candidate.get_processed_description().value(), windowIndex - start, true};
                 break;
             }
             start += count;
         }
-        return record;
+        return own;
     };
-    auto lateralFormerPoints = [&](size_t windowIndex) {
-        const auto record = ownRecordOf(windowIndex);
+    // The outer face of a lateral former's tube on the main leg's frame, by the ring network's rule (ringFormer,
+    // ring_former_outlines). From the lateral leg's own axis it stands at the record's column width when the record's
+    // window for the leg starts there, else at the leg's half width plus the record's tube. The reflection across the
+    // core window's midline keeps a point's distance from the legs' faces, not from their axes, so on the main frame
+    // the face stands (w_main - w_lateral) / 2 further out. On legs of equal width that is 0.0, which keeps the bits.
+    auto lateralTubeFaceOnMainFrame = [&](const OwnRecord& own, size_t columnIndex) {
+        const auto& lateralColumn = coreColumns[columnIndex];
+        const auto& mainColumn = coreColumns[magnetic.get_mutable_core().get_main_column_index()];
+        const auto& window = own.record.get_winding_windows()[own.localWindow];
+        const double columnWidth = own.record.get_column_width().value_or(own.record.get_column_depth());
+        const double axisX = lateralColumn.get_coordinates()[0];
+        const bool isRecordFormer = window.get_coordinates() && window.get_width() &&
+            std::abs(std::abs(window.get_coordinates().value()[0] - axisX) - window.get_width().value() / 2.0 - columnWidth) <= 1e-6;
+        const double fromAxis = isRecordFormer ? columnWidth : lateralColumn.get_width() / 2.0 + own.record.get_column_thickness();
+        return fromAxis + (mainColumn.get_width() - lateralColumn.get_width()) / 2.0;
+    };
+    // With a window per column, a lateral former is its own: the record that owns its window gives the tube and flange
+    // thickness, and the window gives the chamber's height, its place along the leg and the flange reach. A list
+    // element's tube stands where the field puts it (lateralTubeFaceOnMainFrame). One bobbin whose windows name several
+    // columns keeps its column width on the main frame, the main former's gap to the leg's face, as before: that record
+    // has one column width, which sizes the main leg's tube, and every multi-column shell plot draws from it.
+    auto lateralFormerPoints = [&](size_t windowIndex, size_t columnIndex) {
+        const auto own = ownRecordOf(windowIndex);
+        const auto& record = own.record;
         const auto& window = bobbinWindingWindows[windowIndex];
         const auto& mainWindow = bobbinWindingWindows[0];
         double ownWallThickness = std::max(record.get_wall_thickness(), minPixelData);
         double ownColumnThickness = std::max(record.get_column_thickness(), minPixelData);
-        double ownColumnWidth = record.get_column_width().value_or(record.get_column_depth());
-        double outerWidth = cutAtMidline(bobbinCoordinates[0] + ownColumnWidth + window.get_width().value());
+        double tubeFace = own.isListElement ? lateralTubeFaceOnMainFrame(own, columnIndex)
+                                            : record.get_column_width().value_or(record.get_column_depth());
+        double outerWidth = cutAtMidline(bobbinCoordinates[0] + tubeFace + window.get_width().value());
         double outerHeight = ownWallThickness;
         outerHeight += window.get_height().value() + ownWallThickness;
         double centreY = bobbinCoordinates[1];
@@ -1562,7 +1587,15 @@ void Painter::paint_two_piece_set_bobbin(Magnetic magnetic) {
             window.get_coordinates().value()[1] != mainWindow.get_coordinates().value()[1]) {
             centreY += window.get_coordinates().value()[1] - mainWindow.get_coordinates().value()[1];
         }
-        return formerPoints(ownColumnWidth, ownColumnThickness, ownWallThickness, outerWidth, outerHeight, centreY);
+        return formerPoints(tubeFace, ownColumnThickness, ownWallThickness, outerWidth, outerHeight, centreY);
+    };
+    // A lone former on a lateral leg, the one bobbin with its windows all on that leg: the main polygon's chambers and
+    // thicknesses, with its tube where the field puts it.
+    auto loneFormerPoints = [&](size_t columnIndex) {
+        const double tubeFace = lateralTubeFaceOnMainFrame({bobbinProcessedDescription, 0, false}, columnIndex);
+        return formerPoints(tubeFace, columnThickness, wallThickness,
+                            cutAtMidline(bobbinCoordinates[0] + tubeFace + bobbinWindingWindows[0].get_width().value()),
+                            bobbinOuterHeight, bobbinCoordinates[1]);
     };
 
     auto addBobbinPolygon = [&](const std::vector<SVG::Point>& points) {
@@ -1606,18 +1639,16 @@ void Painter::paint_two_piece_set_bobbin(Magnetic magnetic) {
     }
 
     if (!woundLateralColumns.empty()) {
-        // One bobbin per lateral-wound window, wrapping ITS column, drawn as BOTH
-        // halves: the window-side half (its own polygon on the main leg's frame, reflected across the core
-        // window's midline so its column wall lands on the leg's inner face) and the
-        // outside-core half (that polygon reflected again across the leg's axis).
-        // Side-mirrored for negative-x windows.
+        // One bobbin per lateral-wound window, wrapping ITS column, drawn as BOTH halves: the window-side half (its
+        // own polygon on the main leg's frame, reflected across the core window's midline, which keeps the polygon's
+        // distance from the leg's face) and the outside-core half (that polygon reflected again across the leg's
+        // axis). Side-mirrored for negative-x windows.
         for (auto& [windowIndex, columnIndex] : woundLateralColumns) {
             auto& windingWindow = bobbinWindingWindows[windowIndex];
             double legAxisX = std::abs(coreColumns[columnIndex].get_coordinates()[0]);
             bool mirrorSide = windingWindow.get_coordinates().value()[0] < 0;
 
-            // A bobbin on one column (a lone former on a lateral leg) is the main polygon itself.
-            auto formerHalf = perColumnWindows ? lateralFormerPoints(windowIndex) : bobbinPoints;
+            auto formerHalf = perColumnWindows ? lateralFormerPoints(windowIndex, columnIndex) : loneFormerPoints(columnIndex);
             auto innerHalf = reflectAcross(formerHalf, coreWindowMidlineOf(columnIndex));
             auto outerHalf = reflectAcross(innerHalf, legAxisX);
             if (mirrorSide) {
@@ -3768,9 +3799,12 @@ size_t ring_item_column(const RingCoilColumns& reading, const std::optional<std:
 }
 
 // One wound leg's former on a two-leg core, as the ring network reads it (TemperatureRing.cpp: formerRecord, ringFormer
-// and resolveRing). The coil plot draws every former from the first record about the first leg, so on a bobbin list
-// or a lone record on the second leg it can stand on the wrong leg or at the wrong height; the field follows the
-// record the network charges.
+// and resolveRing). The coil plot places a bobbin list's formers and a lone record's former by the same rule. With one
+// record whose windows name both legs it draws the lateral former as the main one reflected across the window's
+// midline, which keeps the main tube's gap to the leg's face. Where that record's lateral window does not start at its
+// column width from the lateral leg's axis, this takes the leg plus the wall, and the coil plot's tube stands the main
+// tube's bore clearance further out; where it does, the coil plot's tube stands (w_main - w_lateral) / 2 nearer the
+// axis. The coil plot also draws a zero flange one SVG unit thick.
 struct RingFormerOutline {
     size_t column = 0;
     double axisX = 0;
