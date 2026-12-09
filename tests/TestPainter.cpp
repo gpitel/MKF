@@ -28,6 +28,7 @@
 #include <chrono>
 #include <thread>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 
@@ -2167,8 +2168,8 @@ namespace {
         // lateral element (the left lateral window), as in MultiColumnWinding_PerColumnBobbinArray_MergesWindsAndRoundTrips.
         // The coil plot draws the centre former's two halves about the centre leg and the lateral former's two halves
         // about the lateral leg. The lateral element's window starts at the lateral leg's face, not at its column width
-        // from that leg's axis, so its tube is the leg plus the tube: its bore on the leg's inner face. Where both legs
-        // are wound, every former's flanges stop at the core window's midline.
+        // from that leg's axis, so its tube sits on the leg: its bore on the leg's inner face and its outer face one
+        // tube thickness out. Where both legs are wound, every former's flanges stop at the core window's midline.
         settings.reset();
         settings.set_core_per_column_winding_windows(true);
         auto core = OpenMagneticsTesting::get_quick_core("E 42/21/20", json::parse("[]"), 1, "Dummy");
@@ -2252,8 +2253,8 @@ namespace {
         }
         {
             // The lateral former: the record's window does not start at its column width from the lateral axis, so
-            // the tube is the leg plus the tube, its bore on the leg's inner face and its outer face one tube thickness
-            // into the window. Its flanges stop at the midline; the outside half is its mirror across the leg's axis.
+            // the tube sits on the leg, its bore on the leg's inner face and its outer face one tube thickness into
+            // the window. Its flanges stop at the midline; the outside half is its mirror across the leg's axis.
             const auto record = lateralBobbin.get_processed_description().value();
             const auto& window = record.get_winding_windows()[0];
             REQUIRE(std::abs(std::abs(window.get_coordinates().value()[0] - lateralAxis) - window.get_width().value() / 2 -

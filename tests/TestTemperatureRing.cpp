@@ -4828,8 +4828,8 @@ TEST_CASE("Ring: the former's wall on the temperature field has the coil plot's 
     // The coil plot draws each wound leg's former as its own record states it, so the two plots show the same
     // outline: F-UI-B-NOSEC's one former on the second leg, F-UI-UNEQUAL's second former, a third as tall as the
     // first, and on the UR core's legs of unequal width F-UR-AB-LIST's narrow-leg record, F-UR-AB-LIST-BORE's, whose
-    // bore is 0.5 mm larger than that leg, and F-UR-B-ONE's lone one. Not compared: F-UI-TUBE, whose zero flange the
-    // coil plot draws one SVG unit thick, so that a wall of an old file thinner than that still shows.
+    // bore clears that leg by 0.5 mm on each side, and F-UR-B-ONE's lone one. Not compared: F-UI-TUBE, whose zero
+    // flange the coil plot draws one SVG unit thick, so that a wall of an old file thinner than that still shows.
     const auto outDir = thermalSvgDir();
     const double tolerance = 5e-6;
     auto byLeftEdge = [](const SvgPolygon& a, const SvgPolygon& b) { return a.minX() < b.minX(); };
@@ -4940,8 +4940,8 @@ TEST_CASE("Ring: the coil plot draws each leg's former from its own record", "[t
     // equal formers, the last on legs of unequal width. On those legs F-UR-AB-LIST's second record fits the narrow leg,
     // with its column width measured from that leg's axis; F-UR-B-LIST winds that leg alone, so its flanges reach the
     // window's full width. F-UI-LIST-FLANGE's second record has flanges half as thick as the first's. F-UR-AB-LIST-BORE's
-    // second record has a bore 0.5 mm larger than its leg and a window that starts at its column width, so its tube
-    // stands at that record's column width, not at the leg's half width plus the tube.
+    // second record has a bore that clears its leg by 0.5 mm on each side and a window that starts at its column width,
+    // so its tube stands at that record's column width, not at the leg's half width plus the tube.
     const auto outDir = thermalSvgDir();
     for (const std::string id : {"F-UI-UNEQUAL", "F-UI-CUT-LIST-THICK", "F-UI-LIST", "F-UI-AB", "F-UR-AB", "F-UR-AB-LIST", "F-UR-B-LIST",
                                  "F-UI-LIST-FLANGE", "F-UR-AB-LIST-BORE"}) {
