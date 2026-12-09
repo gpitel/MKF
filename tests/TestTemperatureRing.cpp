@@ -701,10 +701,14 @@ OpenMagnetics::Magnetic ringFixture(const std::string& id) {
     json firstRecord = bobbinWithOneWindow(quick, 0);
     json secondRecord = mirroredBobbin(firstRecord, axisSum, secondColumn);
 
-    if (id == "F-UI-LIST" || id == "F-UI-TUBE") {
+    if (id == "F-UI-LIST" || id == "F-UI-TUBE" || id == "F-UI-LIST-FLANGE") {
         if (id == "F-UI-TUBE") {
             firstRecord["processedDescription"]["wallThickness"] = 0.0;
             secondRecord["processedDescription"]["wallThickness"] = 0.0;
+        }
+        if (id == "F-UI-LIST-FLANGE") {
+            // The second leg's record has flanges half as thick as the first's.
+            secondRecord["processedDescription"]["wallThickness"] = firstRecord.at("processedDescription").at("wallThickness").get<double>() / 2;
         }
         both["bobbin"] = json::array({firstRecord, secondRecord});
         return assemble(core, both);
@@ -4930,9 +4934,10 @@ TEST_CASE("Ring: the coil plot draws each leg's former from its own record", "[t
     // as the first; F-UI-CUT-LIST-THICK's second record has a tube half as thick. F-UI-LIST, F-UI-AB and F-UR-AB have two
     // equal formers, the last on legs of unequal width. On those legs F-UR-AB-LIST's second record fits the narrow leg,
     // with its column width measured from that leg's axis; F-UR-B-LIST winds that leg alone, so its flanges reach the
-    // window's full width.
+    // window's full width. F-UI-LIST-FLANGE's second record has flanges half as thick as the first's.
     const auto outDir = thermalSvgDir();
-    for (const std::string id : {"F-UI-UNEQUAL", "F-UI-CUT-LIST-THICK", "F-UI-LIST", "F-UI-AB", "F-UR-AB", "F-UR-AB-LIST", "F-UR-B-LIST"}) {
+    for (const std::string id : {"F-UI-UNEQUAL", "F-UI-CUT-LIST-THICK", "F-UI-LIST", "F-UI-AB", "F-UR-AB", "F-UR-AB-LIST", "F-UR-B-LIST",
+                                 "F-UI-LIST-FLANGE"}) {
         CAPTURE(id);
         Settings::GetInstance().reset();
         checkCoilPlotFormers(ringFixture(id), outDir / ("ring_bobbin_own_record_" + id + ".svg"));
@@ -5001,10 +5006,15 @@ TEST_CASE("Ring: the far-side fixtures hold the cases they are built for", "[tem
                 ++tapes[leg];
                 if (leg == 0 && x > midpoint) {
                     // A tape counts as between the midpoint and the midline only when its outer face is inside the
-                    // midline: the far-side case's extent check needs that margin.
+                    // midline: the far-side case's extent check needs that margin. It counts as past the midline when
+                    // its centre is past it. A tape that straddles the midline counts as neither.
                     const double outerFace = x + node.dimensions.width / 2.0;
                     UNSCOPED_INFO(node.name << " on the first leg at x = " << x << ", its outer face at " << outerFace);
-                    ++(outerFace < midline ? tapesBetween : tapesPastMidline);
+                    if (outerFace < midline) {
+                        ++tapesBetween;
+                    } else if (x >= midline) {
+                        ++tapesPastMidline;
+                    }
                 }
                 continue;
             }
